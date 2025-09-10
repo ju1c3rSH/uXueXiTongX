@@ -1,28 +1,20 @@
 """脚本主窗口模块"""
 import os
-import sys
 import datetime
 import webbrowser
+import logging
+
 from PySide6 import QtCore, QtWidgets, QtGui
-from src.py.utils.gui.custom_titlebar import CustomTitleBar
-from src.py.utils.gui.gradient_label import GradientLabel
-from src.py.utils.gui.logo_label import LogoLabel
-from src.py.utils.gui.gradient_clock_label import GradientClockLabel
-from src.py.utils.gui.sidebar import SidebarWidget
-from src.py.utils.gui.main_action_panel import MainActionPanel
 
-def resource_path(relative_path):
-    """兼容PyInstaller和源码运行的资源路径"""
-    if hasattr(sys, '_MEIPASS'):
-        return os.path.join(sys._MEIPASS, relative_path)
-    # 项目根目录
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))), relative_path)
+from src.py.gui.custom_titlebar import CustomTitleBar
+from src.py.gui.gradient_label import GradientLabel
+from src.py.gui.logo_label import LogoLabel
+from src.py.gui.gradient_clock_label import GradientClockLabel
+from src.py.gui.sidebar import SidebarWidget
+from src.py.gui.main_action_panel import MainActionPanel
+from src.py.utils.path import resource_path, writable_path
 
-def writable_path(relative_path):
-    """返回当前工作目录下的可写路径，并自动创建父目录"""
-    abs_path = os.path.join(os.getcwd(), relative_path)
-    os.makedirs(os.path.dirname(abs_path), exist_ok=True)
-    return abs_path
+
 class CyberWindow(QtWidgets.QWidget):
     """脚本主窗口"""
     def __init__(self):
@@ -32,8 +24,6 @@ class CyberWindow(QtWidgets.QWidget):
         self._first_show = True
         self._minimizing = False
         self._is_closing = False
-        self._fadein = QtCore.QPropertyAnimation(self, b"windowOpacity")
-        self._fadeout_min = QtCore.QPropertyAnimation(self, b"windowOpacity")
 
         self.resize(900, 600)
 
@@ -124,7 +114,7 @@ class CyberWindow(QtWidgets.QWidget):
         self.logo.show()
         self.logo_container.hide()  # 初始隐藏
 
-        # 动画用的标题
+
         self.animated_title = GradientLabel("uXueXiTong", self.bg)
         self.animated_title.setFixedHeight(40)
         font_metrics = QtGui.QFontMetrics(self.animated_title.font())
@@ -139,6 +129,8 @@ class CyberWindow(QtWidgets.QWidget):
         self.logo_fadeout = QtCore.QPropertyAnimation(self.logo_opacity_effect, b"opacity")
         self.anim_form = QtCore.QPropertyAnimation(self.form_opacity_effect, b"opacity")
         self.anim_action = QtCore.QPropertyAnimation(self.action_opacity_effect, b"opacity")
+        self._fadein = QtCore.QPropertyAnimation(self, b"windowOpacity")
+        self._fadeout_min = QtCore.QPropertyAnimation(self, b"windowOpacity")
 
 
         # 添加渐变时钟（初始隐藏）
@@ -185,6 +177,8 @@ class CyberWindow(QtWidgets.QWidget):
         self.version_label.move(x + self.github_label.width() + spacing, y)
         self.github_label.raise_()
         self.version_label.raise_()
+
+        logging.info("主窗口初始化完毕")
 
 # 为保证Qt的特定事件命名规范，showEvent等函数名格式不严格符合PEP8
     def showEvent(self, event): # pylint: disable=invalid-name

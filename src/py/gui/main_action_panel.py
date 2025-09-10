@@ -1,7 +1,8 @@
 from PySide6 import QtWidgets, QtCore, QtGui
-from src.py.utils.gui.gradient_button import GradientButton
-from src.py.utils.gui.gradient_label import GradientLabel
-from src.py.utils.gui.setting import SettingsButton, SettingsPanel, load_settings
+from src.py.gui.gradient_button import GradientButton
+from src.py.gui.gradient_label import GradientLabel
+from src.py.gui.setting import SettingsButton, SettingsPanel, load_settings
+from src.py.auto_answer.html_2_answer import html_to_answer
 
 import threading
 import asyncio
@@ -18,7 +19,6 @@ import os
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from auto_answer.html_2_answer import html_to_answer
 
 def resource_path(relative_path):
     """兼容PyInstaller和源码运行的资源路径"""
@@ -120,7 +120,7 @@ class MainActionPanel(QtWidgets.QWidget):
         self.ws_thread = None
         self.js_code = ""
         self.BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-        self.js_path = resource_path("js/main.js")  # 只读资源仍用 resource_path
+        self.js_path = resource_path("src/js/main.js")  # 只读资源仍用 resource_path
         self.test_path = writable_path("data/temp/html/test.html")
         self.ans_path = writable_path("data/temp/json/answer_simplified.json")
         self.user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3"

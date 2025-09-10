@@ -3,8 +3,8 @@ import json
 
 from PySide6 import QtWidgets, QtCore, QtGui, QtSvg
 
-from src.py.utils.gui.gradient_button import GradientButton
-from src.py.utils.gui.gradient_label import GradientLabel
+from src.py.gui.gradient_button import GradientButton
+from src.py.gui.gradient_label import GradientLabel
 
 TRANSPARENT_BK = "background: transparent;"
 
