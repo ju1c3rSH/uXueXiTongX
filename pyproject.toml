@@ -42,7 +42,7 @@ ignore = [
 max-complexity = 10
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "gui"]
+known-first-party = ["app"]
 
 [tool.ruff.format]
 quote-style = "double"           # 使用双引号
