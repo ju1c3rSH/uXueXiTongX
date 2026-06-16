@@ -22,14 +22,14 @@ class TaskExecutor(QObject):
     def __init__(self, parent=None, finish: Callable[[int, object], Any] = lambda _, __: None):
         super().__init__(parent)
         self._task_registry: dict[str, object] = {}
-        self._finish: Callable[[int, object], Any] | None = finish  # 新增回调
+        self._finish: Callable[[int, object], Any] | None = finish
 
         self._register_tasks()
         logging.info("已注册业务列表: %s", list(self._task_registry.keys()))
 
     def _register_tasks(self) -> None:
         """注册所有业务类的方法到任务列表"""
-        handlers: list[object] = [  # 在此处添加新的业务类
+        handlers: list[object] = [
             Configuration(),
             CourseHandler(),
         ]

@@ -1,5 +1,6 @@
 """浏览器驱动模块"""
 import asyncio
+import base64
 import dataclasses
 import json
 import logging
