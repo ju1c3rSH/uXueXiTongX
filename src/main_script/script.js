@@ -1,4 +1,4 @@
-/* uXueXiTongX v1.12.174 */
+/* uXueXiTongX v1.13.175 */
 /**使用说明：
  * uXueXiTongX 学习通一键全自动刷课脚本
  * 
