@@ -19,6 +19,7 @@ from ._image_processor import ImageProcessor
 
 async def answer_questions() -> None:
     """答题完整流程"""
+
     std_font_path: Path = get_path(True, "std_font")
 
     html_path: Path = get_path(False, "original_questions")

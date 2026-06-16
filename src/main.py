@@ -6,13 +6,12 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-# onnxruntime DLL 加载需在 Qt 之前完成，否则可能因 DLL 搜索路径冲突失败
+# onnxruntime依赖的DLL会被PyInstaller自动包含在EXE中，但需要确保在Qt加载前完成导入，以避免潜在的DLL冲突或加载顺序问题
 try:
     import onnxruntime  # noqa: F401
 except ImportError:
     pass
 
-# 高 DPI 缩放 — 仅启用基本感知，不强制自动缩放（避免与 Windows 系统缩放叠加）
 os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
 
 from PyQt5.QtCore import Qt, QtMsgType, qInstallMessageHandler
@@ -85,8 +84,7 @@ if __name__ == "__main__":
 
     font = QFont("Microsoft YaHei", 9)
     application.setFont(font)
-
-    # qfluentwidgets 有自己独立的字体配置，需同步设置避免乱码
+    
     from qfluentwidgets import qconfig
     qconfig.set(qconfig.fontFamilies, ["Microsoft YaHei", "Microsoft YaHei UI", "SimHei", "Segoe UI"])
 
