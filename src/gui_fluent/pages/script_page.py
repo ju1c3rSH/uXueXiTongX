@@ -178,14 +178,19 @@ class ScriptPage(ScrollArea):
         self._log_view.appendPlainText(msg)
         if at_bottom:
             sb.setValue(sb.maximum())
-
+    
     def retranslate(self):
         self.title.setText(tr("Script"))
         self.btn_launch.setText(tr("Launch Browser"))
         self.btn_inject.setText(tr("Inject Script"))
         self.btn_mouse.setText(tr("Start Mouse"))
-        self.group.setTitle(tr("Behavior"))
-        self.sw_keep.setTitle(tr("Keep Login"))
-        self.sw_keep.setContent(tr("Restore cookies on startup"))
-        self.sw_speed.setTitle(tr("Force Speed"))
-        self.sw_speed.setContent(tr("Override playback rate"))
+        
+        self.group.titleLabel.setText(tr("Behavior"))
+        
+        self.sw_keep.titleLabel.setText(tr("Keep Login"))
+        self.sw_keep.contentLabel.setText(tr("Restore cookies on startup"))
+        
+        self.sw_speed.titleLabel.setText(tr("Force Speed"))
+        self.sw_speed.contentLabel.setText(tr("Override playback rate"))
+        
+        self._speed_card.titleLabel.setText(tr("Speed"))
