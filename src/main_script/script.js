@@ -1,4 +1,4 @@
-/* uXueXiTongX auto-built */
+/* uXueXiTongX v1.12.174 */
 /**使用说明：
  * uXueXiTongX 学习通一键全自动刷课脚本
  * 
