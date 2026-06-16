@@ -4,6 +4,8 @@
 
 超星学习通全自动学习工具。支持视频自动播放、PDF 自动翻阅、AI 智能答题，基于 Selenium 与 WebSocket 实现浏览器自动化操作，无需手动干预。
 
+![脚本控制面板](image/README/08282ba3-ffbe-4d88-9e09-f88763a3fbfe.png)
+
 本项目源于：
 
 - **[@chaolucky18](https://github.com/chaolucky18)** 的 [xuexitongScript](https://github.com/chaolucky18/xuexitongScript) —— 原始 JS 自动化脚本
@@ -47,6 +49,18 @@
 
 - 基于 PyQt5 与 qfluentwidgets 构建
 - 实时日志面板、配置管理、主题切换
+
+---
+
+## 界面预览
+
+![高级设置](image/README/1c1b709b-1844-460f-9dd0-baa4924fd8f4.png)
+
+![主题切换](image/README/3a21bddd-e643-41a9-a4fa-b671b160059b.png)
+
+![API 配置](image/README/528e169f-ad03-403e-ba81-bf9a0316d94a.png)
+
+![应用设置](image/README/6d230620-3d36-45b9-b014-c2720c2ce2b5.png)
 
 ---
 
