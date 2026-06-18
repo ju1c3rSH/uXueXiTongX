@@ -210,7 +210,7 @@ class AdvancedPage(ScrollArea):
         self.title.setText(tr("Advanced"))
         self.desc.setText(tr("Fine-tune quiz, behavior and network parameters. Auto-saved."))
         self.lbl_quiz.setText(tr("Quiz"))
-        self.behavior_group.setTitle(tr("Behavior"))
+        self.behavior_group.titleLabel.setText(tr("Behavior"))
         self.sw_continue.setTitle(tr("Continue After Completion"))
         self.sw_continue.setContent(tr("When all chapters are done, keep cycling from chapter 1. Toggle requires script re-injection."))
         self._poll_card.setTitle(tr("Poll Interval (ms)"))
