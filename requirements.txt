@@ -53,3 +53,5 @@ urllib3==2.5.0
 websocket-client==1.9.0
 wsproto==1.2.0
 yarl
+
+pytest>=8.0
