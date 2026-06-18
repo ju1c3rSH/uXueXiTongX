@@ -72,8 +72,7 @@ const OUTER_IFRAME_ID = 'iframe';
 const INNER_COURSE_IFRAME_ID = 'iframe.ans-attach-online';
 const INNER_COURSE_IFRAME_FEATURE_CLASS = 'ans-attach-online';
 const IFRAME_MAIN_FEATURE_CLASS = '.content'; // 适配左右目录布局
-
-
+const UNFINISHED_JOB_SELECTOR = '.ans-job-icon[aria-label="任务点未完成"]';
 
 
 var allTaskDown = false; 
@@ -86,6 +85,8 @@ var handleIframeLock = false;
 var nextCooldown = false;
 var videoLock = false; // 视频锁，防止多次点击播放按钮
 var hasEnterdct2 = false; // 临时补丁，防止多次进入测验题目处理流程
+var CONTINUE_AFTER_COMPLETION = globalThis.CONTINUE_AFTER_COMPLETION ?? false;
+var _lastContinueTarget = null;
 
 // 常驻 WebSocket 连接，天活检测标志
 window._uxAlive = true;

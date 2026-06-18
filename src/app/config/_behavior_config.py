@@ -7,6 +7,7 @@ from typing import Any
 class BehaviorConfig:
     poll_interval_ms: int = 100
     poll_max_retry: int = 50
+    continue_after_completion: bool = False
 
     def __post_init__(self):
         if self.poll_interval_ms < 10:
@@ -21,4 +22,5 @@ class BehaviorConfig:
         return cls(
             poll_interval_ms=d.get("poll_interval_ms", 100),
             poll_max_retry=d.get("poll_max_retry", 50),
+            continue_after_completion=d.get("continue_after_completion", False),
         )
