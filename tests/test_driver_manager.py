@@ -73,6 +73,8 @@ class TestScriptMonitor:
         with patch("app._driver_manager.time.sleep", return_value=None):
             handler._start_script_monitor()
             time.sleep(0.3)
+            handler._monitor_active = False
+            handler._monitor_thread.join(timeout=2)
 
         cb.assert_not_called()
 
