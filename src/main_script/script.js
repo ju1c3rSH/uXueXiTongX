@@ -1,4 +1,4 @@
-/* uXueXiTongX v1.13.175 */
+/* uXueXiTongX v1.13.178 */
 /**使用说明：
  * uXueXiTongX 学习通一键全自动刷课脚本
  * 
@@ -73,8 +73,7 @@ const OUTER_IFRAME_ID = 'iframe';
 const INNER_COURSE_IFRAME_ID = 'iframe.ans-attach-online';
 const INNER_COURSE_IFRAME_FEATURE_CLASS = 'ans-attach-online';
 const IFRAME_MAIN_FEATURE_CLASS = '.content'; // 适配左右目录布局
-
-
+const UNFINISHED_JOB_SELECTOR = '.ans-job-icon[aria-label="任务点未完成"]';
 
 
 var allTaskDown = false; 
@@ -87,6 +86,8 @@ var handleIframeLock = false;
 var nextCooldown = false;
 var videoLock = false; // 视频锁，防止多次点击播放按钮
 var hasEnterdct2 = false; // 临时补丁，防止多次进入测验题目处理流程
+var CONTINUE_AFTER_COMPLETION = globalThis.CONTINUE_AFTER_COMPLETION ?? false;
+var _lastContinueTarget = null;
 
 // 常驻 WebSocket 连接，天活检测标志
 window._uxAlive = true;
@@ -257,24 +258,51 @@ function waitForElement(getter, callback, interval = DEFAULT_INTERVAL_TIME, maxT
     return () => { stopped = true; };
 }
 
+function _isUnfinished(node) {
+    const t = nodeType(node);
+    return t === 'Unknown' || t === 'Pending';
+}
+
+function _isNavigable(node) {
+    const t = nodeType(node);
+    return t !== 'Block' && t !== 'Title';
+}
+
+function _advanceToValid(isValid) {
+    let node = nextCourse();
+    while (node && !isValid(node)) {
+        const nameSpan = node.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
+        const titleSpan = node.querySelector(COURSE_TREE_NODE_TITLE_FEATURE_CLASS);
+        console.log('跳过不可跳转节点:', nameSpan?.title ?? titleSpan?.title ?? '未知标题');
+        node = nextCourse();
+    }
+    return node;
+}
+
+function _scheduleChapterClick(chapterEl, cooldownMultiplier) {
+    const cooldownMs = cooldownMultiplier * DEFAULT_SLEEP_TIME;
+    setTimeout(() => { nextCooldown = false; console.log('章节跳转冷却结束'); }, cooldownMs);
+    timeSleep(DEFAULT_SLEEP_TIME).then(() => {
+        console.log('即将跳转到下一章节');
+        chapterEl.click();
+        console.log('已点击章节:', chapterEl.title);
+        nextLock = false;
+    });
+}
+
 function continueToNextChapter() {
     if (nextLock || nextCooldown) {
         console.log('[锁] 跳转冷却中，跳过本次 continueToNextChapter');
         return;
     }
     nextLock = true;
-    nextCooldown = true; // 进入冷却
+    nextCooldown = true;
+    if (CONTINUE_AFTER_COMPLETION) return continueToNextChapterLoop();
+    return continueToNextChapterNormal();
+}
 
-    // ...原有跳转逻辑...
-
-    // 跳转后冷却，比如5秒
-    setTimeout(() => {
-        nextCooldown = false;
-        console.log('章节跳转冷却结束');
-    }, 10 * DEFAULT_SLEEP_TIME); 
-
+function continueToNextChapterNormal() {
     const nextBtn = document.getElementById(NEXTBTN_ID);
-
     if (nextBtn) {
         if (nextBtn.style.display === 'none') {
             confirm('课程已完成');
@@ -287,64 +315,91 @@ function continueToNextChapter() {
         throw new Error('元素缺失, 已终止');
     }
 
-    findCourseTree(); //由于此时课程树有元素变化（主要是COURSE_TREE_NODE_CURRENT_FEATURE_CLASS），需要刷新
-    let currentTitle = initializeTreeIndex();
-    let nextCourseNode = nextCourse();
-    let skippedCount = 0;
-    while(nodeType(nextCourseNode) !== 'Unknown' && nodeType(nextCourseNode) !== 'Pending') {
-        const nameSpan = nextCourseNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
-        const titleSpan = nextCourseNode.querySelector(COURSE_TREE_NODE_TITLE_FEATURE_CLASS);
-        const title = nameSpan?.title ?? titleSpan?.title ?? '未知标题';
-        console.log('跳过已完成和锁定课程/目录:', title);
-        nextCourseNode = nextCourse();
-        if(!nextCourseNode) {
-            break;
-        }
-        skippedCount++;
-    }
-    if (nextCourseNode) {
-        let nextChapter = nextCourseNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
-        console.log('正在跳转到下一课程:', nextChapter.title);
-        if (nextChapter) {
-            if (currentTitle === nextChapter.title) {
-                let aimNode = nextCourse();
-                console.log('当前章节已激活，跳过');
-                while(nodeType(aimNode) !== 'Unknown' && nodeType(aimNode) !== 'Pending') {
-                    console.log('执行章节跳转循环中...')
-                    aimNode = nextCourse();
-                    if(!aimNode) {
-                        confirm('未找到下一个课程节点, 可能是课程已全部完成或结构异常,脚本已退出');
-                        allTaskDown = true;
-                        nextLock = false; 
-                        return;
-                    }
-                    skippedCount++; 
-                }
-                nextChapter = aimNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS); 
-                console.log('循环执行完毕，正在跳转到下一课程:', nextChapter.title);           
-            }  
-            if (nextChapter) {
-                timeSleep(DEFAULT_SLEEP_TIME).then(() => { 
-                    console.log('即将跳转到下一章节');
-                    nextChapter.click();
-                    console.log('已点击章节:', nextChapter.title);
-                    nextLock = false; 
-                });
-            } else {
-                confirm('未找到下一个课程节点, 可能是课程已全部完成或结构异常,脚本已退出');
-                allTaskDown = true;
-                nextLock = false; 
-            }
-        } else {
-            confirm('课程已完成');
-            allTaskDown = true;
-            nextLock = false; 
-        }
-    } else {
-        confirm('未找到下一个课程节点, 可能是课程已全部完成或结构异常,脚本已退出');
+    findCourseTree();
+    const currentTitle = initializeTreeIndex();
+    let nextCourseNode = _advanceToValid(_isUnfinished);
+
+    if (!nextCourseNode) {
+        console.error('未找到下一个课程节点, 可能是课程已全部完成或结构异常,脚本已退出');
         allTaskDown = true;
-        nextLock = false; 
+        nextLock = false;
+        return;
     }
+
+    let nextChapter = nextCourseNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
+    if (!nextChapter) {
+        allTaskDown = true;
+        nextLock = false;
+        return;
+    }
+    console.log('正在跳转到下一课程:', nextChapter.title);
+
+    if (currentTitle === nextChapter.title) {
+        console.log('当前章节已激活，跳过');
+        const aimNode = _advanceToValid(_isUnfinished);
+        if (!aimNode) {
+            console.error('未找到下一个课程节点');
+            allTaskDown = true;
+            nextLock = false;
+            return;
+        }
+        nextChapter = aimNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
+        console.log('循环执行完毕，正在跳转到下一课程:', nextChapter.title);
+    }
+
+    _scheduleChapterClick(nextChapter, 10);
+}
+
+function continueToNextChapterLoop() {
+    findCourseTree();
+    const currentTitle = initializeTreeIndex();
+    let nextCourseNode = _advanceToValid(_isNavigable);
+
+    if (!nextCourseNode) {
+        console.log('续刷模式：已遍历完所有节点，回到第一章');
+        courseTreeIndex = 0;
+        nextCourseNode = _advanceToValid(_isNavigable);
+    }
+
+    if (!nextCourseNode) {
+        console.warn('续刷模式：无可跳转章节（可能全锁定），30秒后重试');
+        setTimeout(() => { nextCooldown = false; nextLock = false; }, 30000);
+        return;
+    }
+
+    let nextChapter = nextCourseNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
+    if (!nextChapter) {
+        console.warn('续刷模式：下一节点缺少可点击元素，30秒后重试');
+        setTimeout(() => { nextCooldown = false; nextLock = false; }, 30000);
+        return;
+    }
+    console.log('正在跳转到下一课程:', nextChapter.title);
+
+    if (currentTitle === nextChapter.title) {
+        console.log('当前章节已激活，跳过');
+        const aimNode = _advanceToValid(_isNavigable);
+        if (!aimNode) {
+            console.warn('续刷模式：循环后无有效节点，30秒后重试');
+            setTimeout(() => { nextCooldown = false; nextLock = false; }, 30000);
+            return;
+        }
+        nextChapter = aimNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
+        console.log('循环执行完毕，正在跳转到下一课程:', nextChapter.title);
+    }
+
+    const targetId = nextChapter.getAttribute('data-id') || nextChapter.title;
+    if (targetId && targetId === _lastContinueTarget) {
+        const allDone = !document.querySelector(UNFINISHED_JOB_SELECTOR);
+        if (allDone) {
+            console.warn('循环检测：连续进入同一已完成章节，延长冷却');
+            setTimeout(() => { nextCooldown = false; }, 60 * DEFAULT_SLEEP_TIME);
+            nextLock = false;
+            return;
+        }
+    }
+    _lastContinueTarget = targetId;
+
+    _scheduleChapterClick(nextChapter, 30);
 }
 
 function findOuterDoc() {
@@ -1162,7 +1217,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     learningTest = learningTestFix;
                                 }
                                 if (learningTest && (prama === 1 || prama === 3) && !hasEnterdct2) {
-                                    const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                    const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
                                         // 存在未完成任务点
                                         console.log('有未完成的任务点');
@@ -1181,7 +1236,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     if (prama !== 2) answerTable = [];
                                     console.log('已处理完所有章节任务，准备跳转到下一章节');
                                     if (DEFAULT_TEST_OPTION !== 0) await timeSleep(25 * DEFAULT_SLEEP_TIME);
-                                    const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                    const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
                                         // 存在未完成任务点
                                         console.log('有未完成的任务点');
@@ -1353,7 +1408,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 answerTable = [];
                                                                 console.log('已处理完所有章节任务，准备跳转到下一章节');
                                                                 await timeSleep(25 * DEFAULT_SLEEP_TIME);
-                                                                const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                                                const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                                                 if (unfinished) {
                                                                     // 存在未完成任务点
                                                                     console.log('有未完成的任务点');
@@ -1431,7 +1486,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 answerTable = [];
                                                                 console.log('已处理完所有章节任务，准备跳转到下一章节');
                                                                 await timeSleep(25 * DEFAULT_SLEEP_TIME);
-                                                                const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                                                const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                                                 if (unfinished) {
                                                                     // 存在未完成任务点
                                                                     console.log('有未完成的任务点');
@@ -1468,7 +1523,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     learningTest = learningTestFix;
                                 }
                                 if (learningTest && (prama === 1 || prama === 3) && !hasEnterdct2) {
-                                    const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                    const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
                                         // 存在未完成任务点
                                         console.warn('有未完成的任务点,尝试跳过');
@@ -1487,7 +1542,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     if (prama !== 2) answerTable = [];
                                     console.log('已处理完所有章节任务，准备跳转到下一章节');
                                     if (DEFAULT_TEST_OPTION !== 0) await timeSleep(25 * DEFAULT_SLEEP_TIME);
-                                    const unfinished = outerDoc.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                    const unfinished = outerDoc.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
                                         // 存在未完成任务点
                                         console.log('有未完成的任务点');
@@ -1536,6 +1591,9 @@ function startScriptWithMask(mainFunc) { // 启动脚本并创建遮罩，因为
 
 function main() {
     console.log('[uX] 脚本已启动, 开始刷课...');
+    if (CONTINUE_AFTER_COMPLETION) {
+        console.log('续刷模式已启用：所有章节完成后将继续循环刷课');
+    }
     if (typeof checkPageContext === 'function') checkPageContext();
     if (typeof startChapterObserver === 'function') startChapterObserver();
     // 通知 Python 页面已加载

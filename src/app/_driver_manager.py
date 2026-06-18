@@ -7,6 +7,7 @@ import logging
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import aiofiles
@@ -49,7 +50,7 @@ def load_settings() -> CourseSettings:
 
 class CourseHandler:
     """网课处理类, 包含selenium浏览器驱动启动和 AI 答题所需的JS/PY 双向 WebSocket 服务"""
-    def __init__(self):
+    def __init__(self, on_error: Callable[[str], None] | None = None):
         self._driver: webdriver.Firefox | webdriver.Edge | webdriver.Chrome | None = None
         self._ws_thread: threading.Thread | None = None
         self._mouse_thread: threading.Thread | None = None
@@ -58,6 +59,7 @@ class CourseHandler:
         self._settings = load_settings()
         self._script_code: str = ""
         self._monitor_active: bool = False
+        self._on_error: Callable[[str], None] | None = on_error
 
     async def _messenger(self, websocket: websockets.ServerConnection) -> None:
         """WebSocket 消息处理器"""
@@ -185,6 +187,7 @@ class CourseHandler:
             globalThis.SPEED = {self._settings.speed};
             globalThis.POLL_INTERVAL_MS = {behavior.poll_interval_ms};
             globalThis.POLL_MAX_RETRY = {behavior.poll_max_retry};
+            globalThis.CONTINUE_AFTER_COMPLETION = {str(behavior.continue_after_completion).lower()};
         """
         return "\n".join([options, main_script])
 
@@ -197,6 +200,8 @@ class CourseHandler:
         def monitor_loop():
             fast_mode = True
             fast_count = 0
+            consecutive_failures = 0
+            MAX_FAILURES = 3
             while self._monitor_active:
                 if self._ws_client_count > 0:
                     fast_mode = False
@@ -213,11 +218,22 @@ class CourseHandler:
                         )
                         if alive:
                             fast_count = 0
+                            consecutive_failures = 0
                         else:
                             logging.warning("[uX] JS 存活检测失败，重新注入...")
                             self._inject_script()
                             fast_count = 0
-                    except Exception:
+                    except Exception as e:
+                        consecutive_failures += 1
+                        if consecutive_failures >= MAX_FAILURES:
+                            msg = (
+                                f"[uX] 监控连续 {MAX_FAILURES} 次失败，"
+                                f"浏览器可能已断开: {e}"
+                            )
+                            logging.error(msg)
+                            if self._on_error:
+                                self._on_error(msg)
+                            break
                         fast_count = 0
 
                 interval = 3 if fast_mode else 30
@@ -326,19 +342,45 @@ class CourseHandler:
     def pretend_active(self) -> None:
         """模拟鼠标活动, 防止被检测为挂机"""
         def mouse_action():
-            while True:
-                handles = self._driver.window_handles
-                self._driver.switch_to.window(handles[-1])
+            try:
+                while True:
+                    handles = self._driver.window_handles
+                    self._driver.switch_to.window(handles[-1])
 
-                # 模拟鼠标滚轮轻微滚动(向下/向上)
-                scroll_value = secrets.randbelow(101) - 50  # -50 to 50
-                self._driver.execute_script(
-                    "window.scrollBy(0, arguments[0]);",
-                    scroll_value
-                )
-                time.sleep(secrets.randbelow(31) + 30)  # 30 to 60
+                    # 模拟鼠标滚轮轻微滚动(向下/向上)
+                    scroll_value = secrets.randbelow(101) - 50  # -50 to 50
+                    self._driver.execute_script(
+                        "window.scrollBy(0, arguments[0]);",
+                        scroll_value
+                    )
+                    time.sleep(secrets.randbelow(31) + 30)  # 30 to 60
+            except WebDriverException as e:
+                msg = f"浏览器连接已断开，鼠标模拟线程退出: {e}"
+                logging.error(msg)
+                if self._on_error:
+                    self._on_error(msg)
         self._mouse_thread = threading.Thread(target=mouse_action, daemon=True)
         self._mouse_thread.start()
+
+    def restart_browser(self) -> None:
+        """重启浏览器完整流程：关闭 → 启动 → 注入 → 鼠标模拟"""
+        logging.info("===== 开始重启浏览器 =====")
+        self._monitor_active = False
+        self.driver_quit()
+        time.sleep(2)
+        self.refresh_settings()
+        self.launch_driver()
+        if self._driver is None:
+            msg = "浏览器重启失败：无法启动浏览器驱动"
+            logging.error(msg)
+            if self._on_error:
+                self._on_error(msg)
+            return
+        time.sleep(1)
+        self.launch_script()
+        time.sleep(1)
+        self.pretend_active()
+        logging.info("===== 浏览器重启完成 =====")
 
     def driver_quit(self) -> None:
         """关闭浏览器驱动"""
@@ -358,6 +400,7 @@ class CourseHandler:
                 logging.error("驱动被人为关闭, 保存 cookies 和 history_url 失败")
             finally:
                 self._driver.quit()
+                self._driver = None
                 logging.info("浏览器驱动已关闭")
         else:
             logging.info("浏览器驱动未启动")

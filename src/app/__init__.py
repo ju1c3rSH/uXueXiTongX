@@ -19,10 +19,12 @@ from ._driver_manager import CourseHandler
 class TaskExecutor(QObject):
     """业务执行器类, 运行在独立线程中, 负责业务的注册和执行。"""
 
-    def __init__(self, parent=None, finish: Callable[[int, object], Any] = lambda _, __: None):
+    def __init__(self, parent=None, finish: Callable[[int, object], Any] = lambda _, __: None,
+                 error_signal: pyqtSignal | None = None):
         super().__init__(parent)
         self._task_registry: dict[str, object] = {}
         self._finish: Callable[[int, object], Any] | None = finish
+        self._error_signal: pyqtSignal | None = error_signal
 
         self._register_tasks()
         logging.info("已注册业务列表: %s", list(self._task_registry.keys()))
@@ -31,7 +33,10 @@ class TaskExecutor(QObject):
         """注册所有业务类的方法到任务列表"""
         handlers: list[object] = [
             Configuration(),
-            CourseHandler(),
+            CourseHandler(
+                on_error=lambda msg: self._error_signal.emit(msg)
+                if self._error_signal else None
+            ),
         ]
         for handler in handlers:
             for name, _ in inspect.getmembers(handler, predicate=inspect.ismethod):
@@ -70,12 +75,14 @@ class TaskManager(QObject):
     """业务管理器, 负责管理工作线程和业务分发"""
     finished: pyqtSignal = pyqtSignal(int, object)
     _execute: pyqtSignal = pyqtSignal(int, str, list)  # jobId, taskName, args
+    error_emitted: pyqtSignal = pyqtSignal(str)  # async error from handlers
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._job_id_counter = itertools.count(1)
         self._thread = QThread()
-        self._executor = TaskExecutor(finish=self.on_finished)
+        self._executor = TaskExecutor(finish=self.on_finished,
+                                      error_signal=self.error_emitted)
 
         self._executor.moveToThread(self._thread)
         self._execute.connect(self._executor.exec)
