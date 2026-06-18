@@ -1,6 +1,6 @@
 from PyQt5.QtCore import Qt, QLocale
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QPlainTextEdit, QDoubleSpinBox
-from qfluentwidgets import ScrollArea, PrimaryPushButton, InfoBar
+from qfluentwidgets import ScrollArea, PrimaryPushButton, InfoBar, MessageBox
 from qfluentwidgets import SettingCardGroup, SettingCard, SwitchSettingCard
 from qfluentwidgets import FluentIcon as FIF
 
@@ -16,6 +16,7 @@ class ScriptPage(ScrollArea):
         super().__init__(parent)
         self.backend = backend
         self._busy = False
+        self._error_connected = False
         self._setup_ui()
 
         self._log_signal = LogSignal()
@@ -27,6 +28,25 @@ class ScriptPage(ScrollArea):
         self._log_handler = LogHandler(self._log_signal)
         self._log_handler.setFormatter(log_fmt)
         logging.getLogger().addHandler(self._log_handler)
+
+    def _connect_error_handler(self):
+        if self._error_connected:
+            return
+        self._error_connected = True
+
+        def on_error(msg: str):
+            InfoBar.error(tr("Connection Lost"), msg, parent=self, duration=0)
+            box = MessageBox(
+                tr("Browser Disconnected"),
+                tr("The browser connection was lost. Do you want to restart it?"),
+                self
+            )
+            box.yesButton.setText(tr("Restart"))
+            box.cancelButton.setText(tr("Cancel"))
+            if box.exec():
+                self.backend.dispatch("restart_browser", [])
+
+        self.backend.error_emitted.connect(on_error)
 
     def _setup_ui(self):
         view = QWidget()
@@ -123,6 +143,7 @@ class ScriptPage(ScrollArea):
     def _on_launch(self):
         if not self._guard():
             return
+        self._connect_error_handler()
         self._busy = True
         self.btn_launch.setEnabled(False)
         self.btn_launch.setText(tr("Launching..."))
@@ -141,6 +162,7 @@ class ScriptPage(ScrollArea):
     def _on_inject(self):
         if not self._guard():
             return
+        self._connect_error_handler()
         self._busy = True
         self.btn_inject.setEnabled(False)
         self.btn_inject.setText(tr("Injecting..."))
@@ -159,6 +181,7 @@ class ScriptPage(ScrollArea):
     def _on_mouse(self):
         if not self._guard():
             return
+        self._connect_error_handler()
         self.backend.dispatch("pretend_active", [])
         InfoBar.info(tr("Active"), tr("Mouse simulation started"), parent=self)
 
