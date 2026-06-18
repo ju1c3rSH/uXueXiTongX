@@ -57,7 +57,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     learningTest = learningTestFix;
                                 }
                                 if (learningTest && (prama === 1 || prama === 3) && !hasEnterdct2) {
-                                    const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                    const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
                                         // 存在未完成任务点
                                         console.log('有未完成的任务点');
@@ -76,7 +76,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     if (prama !== 2) answerTable = [];
                                     console.log('已处理完所有章节任务，准备跳转到下一章节');
                                     if (DEFAULT_TEST_OPTION !== 0) await timeSleep(25 * DEFAULT_SLEEP_TIME);
-                                    const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                    const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
                                         // 存在未完成任务点
                                         console.log('有未完成的任务点');
@@ -248,7 +248,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 answerTable = [];
                                                                 console.log('已处理完所有章节任务，准备跳转到下一章节');
                                                                 await timeSleep(25 * DEFAULT_SLEEP_TIME);
-                                                                const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                                                const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                                                 if (unfinished) {
                                                                     // 存在未完成任务点
                                                                     console.log('有未完成的任务点');
@@ -326,7 +326,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 answerTable = [];
                                                                 console.log('已处理完所有章节任务，准备跳转到下一章节');
                                                                 await timeSleep(25 * DEFAULT_SLEEP_TIME);
-                                                                const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                                                const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                                                 if (unfinished) {
                                                                     // 存在未完成任务点
                                                                     console.log('有未完成的任务点');
@@ -363,7 +363,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     learningTest = learningTestFix;
                                 }
                                 if (learningTest && (prama === 1 || prama === 3) && !hasEnterdct2) {
-                                    const unfinished = document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                    const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
                                         // 存在未完成任务点
                                         console.warn('有未完成的任务点,尝试跳过');
@@ -382,7 +382,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     if (prama !== 2) answerTable = [];
                                     console.log('已处理完所有章节任务，准备跳转到下一章节');
                                     if (DEFAULT_TEST_OPTION !== 0) await timeSleep(25 * DEFAULT_SLEEP_TIME);
-                                    const unfinished = outerDoc.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+                                    const unfinished = outerDoc.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
                                         // 存在未完成任务点
                                         console.log('有未完成的任务点');

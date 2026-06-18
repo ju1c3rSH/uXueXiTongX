@@ -72,8 +72,7 @@ const OUTER_IFRAME_ID = 'iframe';
 const INNER_COURSE_IFRAME_ID = 'iframe.ans-attach-online';
 const INNER_COURSE_IFRAME_FEATURE_CLASS = 'ans-attach-online';
 const IFRAME_MAIN_FEATURE_CLASS = '.content'; // 适配左右目录布局
-
-
+const UNFINISHED_JOB_SELECTOR = '.ans-job-icon[aria-label="任务点未完成"]';
 
 
 var allTaskDown = false; 
