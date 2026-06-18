@@ -106,88 +106,133 @@ function continueToNextChapter() {
         return;
     }
     nextLock = true;
-    nextCooldown = true; // 进入冷却
+    nextCooldown = true;
 
-    // ...原有跳转逻辑...
-
-    // 跳转后冷却，比如5秒
-    setTimeout(() => {
-        nextCooldown = false;
-        console.log('章节跳转冷却结束');
-    }, 10 * DEFAULT_SLEEP_TIME); 
-
-    const nextBtn = document.getElementById(NEXTBTN_ID);
-
-    if (nextBtn) {
-        if (nextBtn.style.display === 'none') {
-            confirm('课程已完成');
-            allTaskDown = true;
+    // --- 非续刷模式才检查 nextBtn ---
+    if (!CONTINUE_AFTER_COMPLETION) {
+        const nextBtn = document.getElementById(NEXTBTN_ID);
+        if (nextBtn) {
+            if (nextBtn.style.display === 'none') {
+                confirm('课程已完成');
+                allTaskDown = true;
+                nextLock = false;
+                return;
+            }
+        } else {
             nextLock = false;
-            return;
+            throw new Error('元素缺失, 已终止');
         }
-    } else {
-        nextLock = false;
-        throw new Error('元素缺失, 已终止');
     }
 
-    findCourseTree(); //由于此时课程树有元素变化（主要是COURSE_TREE_NODE_CURRENT_FEATURE_CLASS），需要刷新
+    findCourseTree();
     let currentTitle = initializeTreeIndex();
     let nextCourseNode = nextCourse();
     let skippedCount = 0;
-    while(nodeType(nextCourseNode) !== 'Unknown' && nodeType(nextCourseNode) !== 'Pending') {
+
+    // --- 节点有效性判断 ---
+    const isValidTarget = CONTINUE_AFTER_COMPLETION
+        ? function(n) { const t = nodeType(n); return t !== 'Block' && t !== 'Title'; }
+        : function(n) { const t = nodeType(n); return t === 'Unknown' || t === 'Pending'; };
+
+    while (nextCourseNode && !isValidTarget(nextCourseNode)) {
         const nameSpan = nextCourseNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
         const titleSpan = nextCourseNode.querySelector(COURSE_TREE_NODE_TITLE_FEATURE_CLASS);
         const title = nameSpan?.title ?? titleSpan?.title ?? '未知标题';
-        console.log('跳过已完成和锁定课程/目录:', title);
+        console.log('跳过不可跳转节点:', title);
         nextCourseNode = nextCourse();
-        if(!nextCourseNode) {
-            break;
-        }
         skippedCount++;
     }
-    if (nextCourseNode) {
-        let nextChapter = nextCourseNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
-        console.log('正在跳转到下一课程:', nextChapter.title);
-        if (nextChapter) {
-            if (currentTitle === nextChapter.title) {
-                let aimNode = nextCourse();
-                console.log('当前章节已激活，跳过');
-                while(nodeType(aimNode) !== 'Unknown' && nodeType(aimNode) !== 'Pending') {
-                    console.log('执行章节跳转循环中...')
-                    aimNode = nextCourse();
-                    if(!aimNode) {
-                        confirm('未找到下一个课程节点, 可能是课程已全部完成或结构异常,脚本已退出');
-                        allTaskDown = true;
-                        nextLock = false; 
-                        return;
-                    }
-                    skippedCount++; 
-                }
-                nextChapter = aimNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS); 
-                console.log('循环执行完毕，正在跳转到下一课程:', nextChapter.title);           
-            }  
-            if (nextChapter) {
-                timeSleep(DEFAULT_SLEEP_TIME).then(() => { 
-                    console.log('即将跳转到下一章节');
-                    nextChapter.click();
-                    console.log('已点击章节:', nextChapter.title);
-                    nextLock = false; 
-                });
-            } else {
-                confirm('未找到下一个课程节点, 可能是课程已全部完成或结构异常,脚本已退出');
-                allTaskDown = true;
-                nextLock = false; 
-            }
-        } else {
-            confirm('课程已完成');
-            allTaskDown = true;
-            nextLock = false; 
+
+    // --- 续刷模式：遍历完所有节点后循环回开头 ---
+    if (!nextCourseNode && CONTINUE_AFTER_COMPLETION) {
+        console.log('续刷模式：已遍历完所有节点，回到第一章');
+        courseTreeIndex = 0;
+        nextCourseNode = nextCourse();
+        while (nextCourseNode && !isValidTarget(nextCourseNode)) {
+            nextCourseNode = nextCourse();
         }
-    } else {
-        confirm('未找到下一个课程节点, 可能是课程已全部完成或结构异常,脚本已退出');
-        allTaskDown = true;
-        nextLock = false; 
     }
+
+    // --- 仍然为 null → 课程全为 Block/Title ---
+    if (!nextCourseNode) {
+        if (CONTINUE_AFTER_COMPLETION) {
+            console.warn('续刷模式：无可跳转章节（可能全锁定），30秒后重试');
+            setTimeout(() => { nextCooldown = false; nextLock = false; }, 30000);
+            return;
+        }
+        console.error('未找到下一个课程节点, 可能是课程已全部完成或结构异常,脚本已退出');
+        if (!CONTINUE_AFTER_COMPLETION) allTaskDown = true;
+        nextLock = false;
+        return;
+    }
+
+    let nextChapter = nextCourseNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
+    console.log('正在跳转到下一课程:', nextChapter.title);
+    if (!nextChapter) {
+        if (CONTINUE_AFTER_COMPLETION) {
+            console.warn('续刷模式：下一节点缺少可点击元素，30秒后重试');
+            setTimeout(() => { nextCooldown = false; nextLock = false; }, 30000);
+            return;
+        }
+        if (!CONTINUE_AFTER_COMPLETION) allTaskDown = true;
+        nextLock = false;
+        return;
+    }
+
+    // --- 当前章节已激活，跳过 ---
+    if (currentTitle === nextChapter.title) {
+        console.log('当前章节已激活，跳过');
+        let aimNode = nextCourse();
+        while (aimNode && !isValidTarget(aimNode)) {
+            console.log('执行章节跳转循环中...');
+            aimNode = nextCourse();
+            skippedCount++;
+        }
+        if (!aimNode) {
+            if (CONTINUE_AFTER_COMPLETION) {
+                console.warn('续刷模式：循环后无有效节点，30秒后重试');
+                setTimeout(() => { nextCooldown = false; nextLock = false; }, 30000);
+                return;
+            }
+            console.error('未找到下一个课程节点');
+            if (!CONTINUE_AFTER_COMPLETION) allTaskDown = true;
+            nextLock = false;
+            return;
+        }
+        nextChapter = aimNode.querySelector(COURSE_TREE_NODE_INTERACT_FEATURE_CLASS);
+        console.log('循环执行完毕，正在跳转到下一课程:', nextChapter.title);
+    }
+
+    // --- 循环检测：连续进入同一已完成章节 → 延长冷却 ---
+    if (CONTINUE_AFTER_COMPLETION) {
+        const targetId = nextChapter.getAttribute('data-id') || nextChapter.title;
+        if (targetId && targetId === _lastContinueTarget) {
+            const allDone = !document.querySelector('.ans-job-icon[aria-label="任务点未完成"]');
+            if (allDone) {
+                console.warn('循环检测：连续进入同一已完成章节，延长冷却');
+                setTimeout(() => { nextCooldown = false; }, 60 * DEFAULT_SLEEP_TIME);
+                nextLock = false;
+                return;
+            }
+        }
+        _lastContinueTarget = targetId;
+    }
+
+    // --- 执行跳转 ---
+    const cooldownMs = CONTINUE_AFTER_COMPLETION
+        ? 30 * DEFAULT_SLEEP_TIME
+        : 10 * DEFAULT_SLEEP_TIME;
+    setTimeout(() => {
+        nextCooldown = false;
+        console.log('章节跳转冷却结束');
+    }, cooldownMs);
+
+    timeSleep(DEFAULT_SLEEP_TIME).then(() => {
+        console.log('即将跳转到下一章节');
+        nextChapter.click();
+        console.log('已点击章节:', nextChapter.title);
+        nextLock = false;
+    });
 }
 
 function findOuterDoc() {

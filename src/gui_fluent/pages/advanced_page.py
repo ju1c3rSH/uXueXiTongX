@@ -1,11 +1,11 @@
 from pathlib import Path
 import shutil
 
-from PyQt5.QtCore import QLocale
+from PyQt5.QtCore import Qt, QLocale
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton
 from PyQt5.QtGui import QFont
-from qfluentwidgets import ScrollArea, LineEdit, SpinBox
-from qfluentwidgets import SwitchSettingCard, InfoBar, MessageBox
+from qfluentwidgets import ScrollArea, LineEdit, SpinBox, SettingCard
+from qfluentwidgets import SettingCardGroup, SwitchSettingCard, InfoBar, MessageBox
 from qfluentwidgets import FluentIcon as FIF
 
 from app import TaskManager
@@ -44,13 +44,37 @@ class AdvancedPage(ScrollArea):
         self._timeout = self._spin_row(layout, tr("API Timeout (s)"), q_cfg.get("api_timeout", 40), 10, 300)
 
         # --- Behavior ---
-        self.lbl_behavior = QLabel(tr("Behavior"))
-        self.lbl_behavior.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 12px;")
-        layout.addWidget(self.lbl_behavior)
+        self.behavior_group = SettingCardGroup(tr("Behavior"), view)
+        layout.addWidget(self.behavior_group)
 
         ac = global_config.get("auto_course", {})
-        self._poll = self._spin_row(layout, tr("Poll Interval (ms)"), ac.get("poll_interval_ms", 100), 50, 1000)
-        self._retry_max = self._spin_row(layout, tr("Max Retries"), ac.get("poll_max_retry", 50), 5, 200)
+        self.sw_continue = SwitchSettingCard(
+            FIF.UPDATE, tr("Continue After Completion"),
+            tr("When all chapters are done, keep cycling from chapter 1. Toggle requires script re-injection.")
+        )
+        self.sw_continue.setChecked(ac.get("continue_after_completion", False))
+        self.sw_continue.checkedChanged.connect(self._auto_save)
+        self.behavior_group.addSettingCard(self.sw_continue)
+
+        self._poll_card = SettingCard(FIF.SPEED_HIGH, tr("Poll Interval (ms)"))
+        self._poll = SpinBox()
+        self._poll.setRange(50, 1000)
+        self._poll.setValue(ac.get("poll_interval_ms", 100))
+        self._poll.setFont(QFont("Microsoft YaHei", 9))
+        self._poll.setLocale(QLocale.c())
+        self._poll.wheelEvent = lambda event: None
+        self._poll_card.hBoxLayout.addWidget(self._poll, 0, Qt.AlignRight)
+        self.behavior_group.addSettingCard(self._poll_card)
+
+        self._retry_card = SettingCard(FIF.SPEED_HIGH, tr("Max Retries"))
+        self._retry_max = SpinBox()
+        self._retry_max.setRange(5, 200)
+        self._retry_max.setValue(ac.get("poll_max_retry", 50))
+        self._retry_max.setFont(QFont("Microsoft YaHei", 9))
+        self._retry_max.setLocale(QLocale.c())
+        self._retry_max.wheelEvent = lambda event: None
+        self._retry_card.hBoxLayout.addWidget(self._retry_max, 0, Qt.AlignRight)
+        self.behavior_group.addSettingCard(self._retry_card)
 
         # --- AI ---
         self.lbl_ai = QLabel(tr("AI"))
@@ -154,6 +178,7 @@ class AdvancedPage(ScrollArea):
         ac = global_config.setdefault("auto_course", {})
         ac["poll_interval_ms"] = self._poll.value()
         ac["poll_max_retry"] = self._retry_max.value()
+        ac["continue_after_completion"] = self.sw_continue.isChecked()
 
         oa = global_config.setdefault("openai", {})
         oa["temperature"] = self._temp.value() / 100.0
@@ -185,7 +210,11 @@ class AdvancedPage(ScrollArea):
         self.title.setText(tr("Advanced"))
         self.desc.setText(tr("Fine-tune quiz, behavior and network parameters. Auto-saved."))
         self.lbl_quiz.setText(tr("Quiz"))
-        self.lbl_behavior.setText(tr("Behavior"))
+        self.behavior_group.setTitle(tr("Behavior"))
+        self.sw_continue.setTitle(tr("Continue After Completion"))
+        self.sw_continue.setContent(tr("When all chapters are done, keep cycling from chapter 1. Toggle requires script re-injection."))
+        self._poll_card.setTitle(tr("Poll Interval (ms)"))
+        self._retry_card.setTitle(tr("Max Retries"))
         self.lbl_ai.setText(tr("AI"))
         self.lbl_network.setText(tr("Network"))
         self.lbl_proxy.setText(tr("HTTP Proxy"))

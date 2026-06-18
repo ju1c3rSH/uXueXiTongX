@@ -30,6 +30,7 @@ mute_video = true
 skip_non_video = false
 poll_interval_ms = 100
 poll_max_retry = 50
+continue_after_completion = false
 
 # 答题相关配置
 

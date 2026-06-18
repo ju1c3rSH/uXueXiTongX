@@ -187,6 +187,7 @@ class CourseHandler:
             globalThis.SPEED = {self._settings.speed};
             globalThis.POLL_INTERVAL_MS = {behavior.poll_interval_ms};
             globalThis.POLL_MAX_RETRY = {behavior.poll_max_retry};
+            globalThis.CONTINUE_AFTER_COMPLETION = {str(behavior.continue_after_completion).lower()};
         """
         return "\n".join([options, main_script])
 

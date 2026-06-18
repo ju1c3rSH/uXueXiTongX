@@ -431,6 +431,9 @@ function startScriptWithMask(mainFunc) { // 启动脚本并创建遮罩，因为
 
 function main() {
     console.log('[uX] 脚本已启动, 开始刷课...');
+    if (CONTINUE_AFTER_COMPLETION) {
+        console.log('续刷模式已启用：所有章节完成后将继续循环刷课');
+    }
     if (typeof checkPageContext === 'function') checkPageContext();
     if (typeof startChapterObserver === 'function') startChapterObserver();
     // 通知 Python 页面已加载
