@@ -1,5 +1,6 @@
 """Tests for _driver_manager.py"""
 import time
+from pathlib import Path
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -149,3 +150,33 @@ class TestDriverQuit:
         handler = CourseHandler()
         handler._driver = None
         handler.driver_quit()
+
+
+class TestScriptInjection:
+    SCRIPT_PATH = str(Path(__file__).resolve().parent.parent / "src" / "main_script" / "script.js")
+
+    def test_continue_flag_injected_when_true(self):
+        """continue_after_completion=True 时注入对应 JS 变量"""
+        from app._driver_manager import global_config
+        global_config.setdefault("auto_course", {})["continue_after_completion"] = True
+
+        with patch("app._driver_manager.get_path_config", return_value=Path(self.SCRIPT_PATH)):
+            handler = CourseHandler()
+            handler._settings.force_speed = False
+            handler._settings.speed = 2.0
+            code = handler._init_script()
+
+        assert "globalThis.CONTINUE_AFTER_COMPLETION = true" in code
+
+    def test_continue_flag_injected_when_false(self):
+        """continue_after_completion=False 时注入 false"""
+        from app._driver_manager import get_path_config, global_config
+        global_config.setdefault("auto_course", {})["continue_after_completion"] = False
+
+        with patch("app._driver_manager.get_path_config", return_value=Path(self.SCRIPT_PATH)):
+            handler = CourseHandler()
+            handler._settings.force_speed = False
+            handler._settings.speed = 2.0
+            code = handler._init_script()
+
+        assert "globalThis.CONTINUE_AFTER_COMPLETION = false" in code
