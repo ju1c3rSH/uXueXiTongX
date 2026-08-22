@@ -11,7 +11,11 @@ from openai.types.chat import ChatCompletionMessageParam
 
 from ..config import AIConfig, ConfigProvider, QuizConfig
 from ..utils import global_config
-from ._prompt_builder import build_system_prompt, build_vision_messages, resolve_placeholders
+from ._prompt_builder import (
+    build_system_prompt,
+    build_user_prompt,
+    build_vision_messages,
+)
 from ._web_search import search_for_questions
 
 
@@ -65,8 +69,9 @@ def chat_with_openai(
 
     completion = client.chat.completions.create(**kwargs)
     logging.info("Input Messages: %s", messages)
-    if completion.choices[0].message.reasoning_content:
-        logging.info("Reasoning Content: %s", completion.choices[0].message.reasoning_content)
+    reasoning = getattr(completion.choices[0].message, "reasoning_content", None)
+    if reasoning:
+        logging.info("Reasoning Content: %s", reasoning)
     content = completion.choices[0].message.content
     if not content:
         raise ValueError("AI returned empty content")
@@ -95,13 +100,10 @@ def answer_questions_batch(
 
     openai_config = global_config.get("openai", {})
     if openai_config.get("enable_vision", False) and bool(image_refs):
-        messages = build_vision_messages(questions, image_refs)
+        messages = build_vision_messages(questions, image_refs, search_context)
     else:
-        prompt: str = "".join(
-            f"{idx}. 题干:{resolve_placeholders(q.get('题干',''), image_refs or [])}\n"
-            f"选项:{[resolve_placeholders(o, image_refs or []) for o in q.get('选项',[])]}\n"
-            for idx, q in enumerate(questions, 1)
-        )
+        # 统一走 build_user_prompt（含真实题号/题型），避免两份 prompt 构造逻辑漂移
+        prompt: str = build_user_prompt(questions, image_refs or [])
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -156,10 +158,16 @@ def answer_questions_file(
         data = json.loads(batch_answer)
         q_map = {}
         for item in data.get("answers", []):
+            # 防御非 dict 条目（部分模型偶发返回字符串），避免 AttributeError 杀死整条管线
+            if not isinstance(item, dict):
+                logging.warning("跳过非对象答案条目: %r", item)
+                continue
             q_map[str(item.get("question_id", ""))] = item.get("answer", "")
         for q in batch:
             q["AI答案"] = q_map.get(str(q.get("题号", "")), "ERROR")
-        time.sleep(2)
+        # 仅在还有后续批次时等待，避免最后一批白等一次
+        if batch_start + quiz_cfg.batch_size < len(questions):
+            time.sleep(2)
     with output_json_path.open("w", encoding="utf-8") as f:
         json.dump(questions, f, ensure_ascii=False, indent=4)
     logging.info("已生成 %s", output_json_path)
@@ -171,7 +179,7 @@ def extract_simple_answers(input_json_path: Path, output_json_path: Path) -> Non
         questions: list[dict[str, str]] = json.load(f)
 
     result: list[dict[str, str]] = [
-        {"question_id": q["题号"], "answer": q.get("AI答案", "")}
+        {"question_id": q.get("题号", ""), "answer": q.get("AI答案", "")}
         for q in questions
         if "AI答案" in q
     ]

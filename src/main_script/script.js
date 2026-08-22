@@ -27,53 +27,53 @@
  */
 
 
-const DEFAULT_TEST_OPTION = globalThis.LAUNCH_OPTION ?? 0;
-const DEFAULT_SPEED_OPTION = globalThis.FORCE_SPEED ?? false;
-const DEFAULT_SPEED = globalThis.SPEED ?? 2;
+var DEFAULT_TEST_OPTION = globalThis.LAUNCH_OPTION ?? 0;
+var DEFAULT_SPEED_OPTION = globalThis.FORCE_SPEED ?? false;
+var DEFAULT_SPEED = globalThis.SPEED ?? 2;
 
 console.log('测试选项:', DEFAULT_TEST_OPTION);
 console.log('强制倍速选项:', DEFAULT_SPEED_OPTION);
 console.log('默认倍速:', DEFAULT_SPEED);
 
-const POLL_INTERVAL_MS = globalThis.POLL_INTERVAL_MS ?? 100;
-const DEFAULT_SLEEP_TIME = Math.floor(POLL_INTERVAL_MS * 4 + Math.random() * POLL_INTERVAL_MS * 2); // 默认延迟 = poll_interval_ms*4 ± 50%
-const DEFAULT_INTERVAL_TIME = Math.max(50, Math.floor(POLL_INTERVAL_MS * 0.85)); // 默认轮询间隔 = poll_interval_ms*0.85
-const DEFAULT_TRY_COUNT = globalThis.POLL_MAX_RETRY ?? 50; // 默认最大尝试次数50次
+var POLL_INTERVAL_MS = globalThis.POLL_INTERVAL_MS ?? 100;
+var DEFAULT_SLEEP_TIME = Math.floor(POLL_INTERVAL_MS * 4 + Math.random() * POLL_INTERVAL_MS * 2); // 默认延迟 = poll_interval_ms*4 ± 50%
+var DEFAULT_INTERVAL_TIME = Math.max(50, Math.floor(POLL_INTERVAL_MS * 0.85)); // 默认轮询间隔 = poll_interval_ms*0.85
+var DEFAULT_TRY_COUNT = globalThis.POLL_MAX_RETRY ?? 50; // 默认最大尝试次数50次
 
-const COURSE_TREE_ID = 'coursetree'; 
-const COURSE_TREE_NODE_FEATURE_CLASS = 'div.posCatalog_select';
-const COURSE_TREE_NODE_TITLE_FEATURE_CLASS = 'span.posCatalog_title';
-const COURSE_TREE_NODE_CURRENT_FEATURE_CLASS = 'posCatalog_active';
-const COURSE_TREE_NODE_INTERACT_FEATURE_CLASS = 'span.posCatalog_name';
-const COURSE_TREE_NODE_UNFINISHED_FEATURE_CLASS = '.jobUnfinishCount';
+var COURSE_TREE_ID = 'coursetree'; 
+var COURSE_TREE_NODE_FEATURE_CLASS = 'div.posCatalog_select';
+var COURSE_TREE_NODE_TITLE_FEATURE_CLASS = 'span.posCatalog_title';
+var COURSE_TREE_NODE_CURRENT_FEATURE_CLASS = 'posCatalog_active';
+var COURSE_TREE_NODE_INTERACT_FEATURE_CLASS = 'span.posCatalog_name';
+var COURSE_TREE_NODE_UNFINISHED_FEATURE_CLASS = '.jobUnfinishCount';
 
-const VIDEO_IFRAME_ID = 'video';
-const VIDEO_QUESTION_ID = 'ext-comp-1046'; 
-const VIDEO_QUESTION_COMPLETE_ID = 'videoquiz-continue';
-const VIDEO_QUESTION_SUBMITTING_ID = 'videoquiz-submitting';
-const VIDEO_PLAY_FEATURE_CLASS = '.vjs-play-control';
-const VIDEO_ENDED_FEATURE_CLASS = 'vjs-ended';
-const VIDEO_IFRAME_FEATURE_CLASS = 'ans-insertvideo-online';
-const VIDEO_LAUNCH_FEATURE_CLASS = '.vjs-big-play-button';
-const VIDEO_PAUSED_FEATURE_CLASS = 'vjs-paused';
-const VIDEO_MUTEBTN_FEATURE_CLASS = '.vjs-mute-control';
-const VIDEO_PACELIST_FEATURE_CLASS = 'li.vjs-menu-item';
-const VIDEO_HAS_LAUNCHED_FEATURE_CLASS = 'vjs-has-started';
-const VIDEO_PACE_SELECTED_FEATURE_CLASS = 'vjs-menu-item-selected';
-const VIDEO_QUESTION_SUBMIT_FEATURE_CLASS = '.ans-videoquiz-submit';
-const VIDEO_QUESTION_RADIOS_FEATURE_CLASSES = '.tkItem_ul .ans-videoquiz-opt input[type="radio"]';
-const VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES = '.tkItem_ul .ans-videoquiz-opt input[type="checkbox"]';
+var VIDEO_IFRAME_ID = 'video';
+var VIDEO_QUESTION_ID = 'ext-comp-1046'; 
+var VIDEO_QUESTION_COMPLETE_ID = 'videoquiz-continue';
+var VIDEO_QUESTION_SUBMITTING_ID = 'videoquiz-submitting';
+var VIDEO_PLAY_FEATURE_CLASS = '.vjs-play-control';
+var VIDEO_ENDED_FEATURE_CLASS = 'vjs-ended';
+var VIDEO_IFRAME_FEATURE_CLASS = 'ans-insertvideo-online';
+var VIDEO_LAUNCH_FEATURE_CLASS = '.vjs-big-play-button';
+var VIDEO_PAUSED_FEATURE_CLASS = 'vjs-paused';
+var VIDEO_MUTEBTN_FEATURE_CLASS = '.vjs-mute-control';
+var VIDEO_PACELIST_FEATURE_CLASS = 'li.vjs-menu-item';
+var VIDEO_HAS_LAUNCHED_FEATURE_CLASS = 'vjs-has-started';
+var VIDEO_PACE_SELECTED_FEATURE_CLASS = 'vjs-menu-item-selected';
+var VIDEO_QUESTION_SUBMIT_FEATURE_CLASS = '.ans-videoquiz-submit';
+var VIDEO_QUESTION_RADIOS_FEATURE_CLASSES = '.tkItem_ul .ans-videoquiz-opt input[type="radio"]';
+var VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES = '.tkItem_ul .ans-videoquiz-opt input[type="checkbox"]';
 
-const PDF_IFRAME_ID = 'panView';
-const PDF_DOC_FEATURE_CLASS = 'insertdoc-online-pdf';
+var PDF_IFRAME_ID = 'panView';
+var PDF_DOC_FEATURE_CLASS = 'insertdoc-online-pdf';
 
-const IFRAME_LOADING_URL= 'about:blank';
-const NEXTBTN_ID = 'prevNextFocusNext';
-const OUTER_IFRAME_ID = 'iframe'; 
-const INNER_COURSE_IFRAME_ID = 'iframe.ans-attach-online';
-const INNER_COURSE_IFRAME_FEATURE_CLASS = 'ans-attach-online';
-const IFRAME_MAIN_FEATURE_CLASS = '.content'; // 适配左右目录布局
-const UNFINISHED_JOB_SELECTOR = '.ans-job-icon[aria-label="任务点未完成"]';
+var IFRAME_LOADING_URL= 'about:blank';
+var NEXTBTN_ID = 'prevNextFocusNext';
+var OUTER_IFRAME_ID = 'iframe'; 
+var INNER_COURSE_IFRAME_ID = 'iframe.ans-attach-online';
+var INNER_COURSE_IFRAME_FEATURE_CLASS = 'ans-attach-online';
+var IFRAME_MAIN_FEATURE_CLASS = '.content'; // 适配左右目录布局
+var UNFINISHED_JOB_SELECTOR = '.ans-job-icon[aria-label="任务点未完成"]';
 
 
 var allTaskDown = false; 
@@ -284,9 +284,14 @@ function _scheduleChapterClick(chapterEl, cooldownMultiplier) {
     setTimeout(() => { nextCooldown = false; console.log('章节跳转冷却结束'); }, cooldownMs);
     timeSleep(DEFAULT_SLEEP_TIME).then(() => {
         console.log('即将跳转到下一章节');
-        chapterEl.click();
-        console.log('已点击章节:', chapterEl.title);
-        nextLock = false;
+        try {
+            chapterEl.click();
+            console.log('已点击章节:', chapterEl.title);
+        } catch (e) {
+            console.warn('点击章节元素失败:', e);
+        } finally {
+            nextLock = false;
+        }
     });
 }
 
@@ -553,12 +558,23 @@ function selectMenuItem(paceList) {
 }
 
 // 封装成函数，参数为 video 元素
+var uxRateLockedVideos = new WeakSet(); // 防止对同一视频重复注册倍速锁
+
 function forcePlaybackRate(videoDiv, targetRate = 2.0) {
     if (!videoDiv) {
         console.warn('未找到视频元素');
         return;
     }
     const video = videoDiv.querySelector('video'); // 获取容器内的视频元素
+    if (!video) {
+        console.warn('视频容器内未找到 <video> 元素，跳过倍速设置');
+        return;
+    }
+    if (uxRateLockedVideos.has(video)) {
+        console.log('该视频已锁定倍速，跳过重复处理');
+        return;
+    }
+    uxRateLockedVideos.add(video);
 
     console.log('当前视频为：', video);
     console.log('正在强制设置视频倍速:', video.playbackRate, '->', targetRate);
@@ -603,7 +619,16 @@ function forcePlaybackRate(videoDiv, targetRate = 2.0) {
 
 function waitForSubmitAndContinue(innerDoc) {
     return new Promise(resolve => {
+        let tries = 0;
+        const maxTries = 300; // 200ms * 300 = 60s 上限
         const interval = setInterval(function() {
+            tries++;
+            if (tries > maxTries) {
+                clearInterval(interval);
+                console.warn('等待提交结果超时');
+                resolve(false);
+                return;
+            }
             const submitting = innerDoc.getElementById(VIDEO_QUESTION_SUBMITTING_ID);
             if (submitting && submitting.style.display === 'none') {
                 clearInterval(interval);
@@ -611,9 +636,16 @@ function waitForSubmitAndContinue(innerDoc) {
                 const contBtn = innerDoc.getElementById(VIDEO_QUESTION_COMPLETE_ID);
                 if (contBtn && contBtn.style.display === 'block') {
                     contBtn.click();
+                    let contTries = 0;
+                    const contMax = 150; // 200ms * 150 = 30s 上限
                     const contInterval = setInterval(() => {
+                        contTries++;
                         if (contBtn.style.display !== 'block') {
                             clearInterval(contInterval);
+                            resolve(true);
+                        } else if (contTries > contMax) {
+                            clearInterval(contInterval);
+                            console.warn('等待继续按钮消失超时，按完成处理');
                             resolve(true);
                         }
                     }, 200);
@@ -626,56 +658,72 @@ function waitForSubmitAndContinue(innerDoc) {
 }
 
 function autoQuestionDeal(target, innerDoc) {
+    if (!target) {
+        console.error("没有找到目标元素");
+        return;
+    }
+    if (videoLock) {
+        console.log('互动题目正在处理中，跳过重复进入');
+        return;
+    }
     console.log('开始处理互动题目:', target);
     videoLock = true; // 锁定视频处理，防止多次点击
-    try {
-        if (target) {
-            let pollCount = 0;
-            const maxPoll = DEFAULT_TRY_COUNT; 
-            const poll = async () => {
-                if (target.style.visibility === '') {
-                    console.log('visi has been changed:', target.style.visibility);
-                    const radios = innerDoc.querySelectorAll(VIDEO_QUESTION_RADIOS_FEATURE_CLASSES);
-                    const checkboxes = innerDoc.querySelectorAll(VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES);
+    let pollCount = 0;
+    const maxPoll = DEFAULT_TRY_COUNT;
+    const releaseLock = () => { videoLock = false; };
+    const poll = async () => {
+        try {
+            if (target.style.visibility === '') {
+                console.log('visi has been changed:', target.style.visibility);
+                const radios = innerDoc.querySelectorAll(VIDEO_QUESTION_RADIOS_FEATURE_CLASSES);
+                const checkboxes = innerDoc.querySelectorAll(VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES);
 
-                    if (checkboxes.length > 0) {
-                        // 多选
-                        const n = checkboxes.length;
-                        for (let mask = 1; mask < (1 << n); mask++) {
-                            checkboxes.forEach(cb => cb.checked = false);
-                            for (let j = 0; j < n; j++) {
-                                if (mask & (1 << j)) {
-                                    checkboxes[j].click();
-                                }
+                if (checkboxes.length > 0) {
+                    // 多选
+                    const n = checkboxes.length;
+                    for (let mask = 1; mask < (1 << n); mask++) {
+                        checkboxes.forEach(cb => cb.checked = false);
+                        for (let j = 0; j < n; j++) {
+                            if (mask & (1 << j)) {
+                                checkboxes[j].click();
                             }
-                            console.log('正在提交多选题目');
-                            innerDoc.querySelector(VIDEO_QUESTION_SUBMIT_FEATURE_CLASS).click();
-                            const over = await waitForSubmitAndContinue(innerDoc);
-                            if (over) return;
                         }
-                    } else if (radios.length > 0) {
-                        // 单选
-                        for (const radio of radios) {
-                            radio.click();
-                            console.log('正在提交单选题目');
-                            innerDoc.querySelector(VIDEO_QUESTION_SUBMIT_FEATURE_CLASS).click();
-                            const over = await waitForSubmitAndContinue(innerDoc);
-                            if (over) return;
+                        console.log('正在提交多选题目');
+                        innerDoc.querySelector(VIDEO_QUESTION_SUBMIT_FEATURE_CLASS).click();
+                        const over = await waitForSubmitAndContinue(innerDoc);
+                        if (over) {
+                            releaseLock();
+                            return;
                         }
                     }
-                } else if (pollCount < maxPoll) {
-                    pollCount++;
-                    setTimeout(poll, DEFAULT_SLEEP_TIME);
+                } else if (radios.length > 0) {
+                    // 单选
+                    for (const radio of radios) {
+                        radio.click();
+                        console.log('正在提交单选题目');
+                        innerDoc.querySelector(VIDEO_QUESTION_SUBMIT_FEATURE_CLASS).click();
+                        const over = await waitForSubmitAndContinue(innerDoc);
+                        if (over) {
+                            releaseLock();
+                            return;
+                        }
+                    }
                 }
-            };
-            poll();
-        } else {
-            console.error("没有找到目标元素");
+                // 选项已试完或未找到作答元素
+                releaseLock();
+            } else if (pollCount < maxPoll) {
+                pollCount++;
+                setTimeout(poll, DEFAULT_SLEEP_TIME);
+            } else {
+                // 等待题目出现超时
+                releaseLock();
+            }
+        } catch (e) {
+            console.warn('autoQuestionDeal 执行异常:', e);
+            releaseLock();
         }
-    } catch (e) {
-        console.warn('autoQuestionDeal 执行异常:', e);
-    }
-    videoLock = false; // 解除视频处理锁
+    };
+    poll();
 }
 
 function findVideoElement(innerDoc) {
@@ -692,7 +740,6 @@ function findVideoElement(innerDoc) {
     } else {
         console.log('该章节为video,进行参数捕获', videoDiv);
         // 优化调试输出部分
-        console.log('该章节为video,进行参数捕获', videoDiv);
 
         // 使用一个通用函数处理元素检测日志
         function logElementStatus(element, name, found = true) {
@@ -1048,7 +1095,7 @@ function answerFixes(testList, answerHistory) {
                     "答案": ansStr
                 });
             } else {
-                confirm(`题号${qNum}未找到任何有效答案`);
+                console.warn(`题号${qNum}未找到任何有效答案`);
             }
 
         } else if (type === 'judge') { // 判断题
@@ -1064,15 +1111,15 @@ function answerFixes(testList, answerHistory) {
                 });
                 return;
             } else {
-                let ansStr = answerHistory[qIndex][0]?.answer;
-                ansStr = (ansStr[0] === '对' || ansStr[0] === 'A' || ansStr === 'true') ? 'false' : 'true';
+                let ansStr = answerHistory[qIndex]?.[0]?.answer || '';
+                ansStr = (ansStr[0] === '对' || ansStr[0] === 'A' || String(ansStr).toLowerCase() === 'true') ? 'false' : 'true';
                 if (ansStr) {
                     answerJson.push({
                         "题号": qNum,
                         "答案": ansStr
                     });
                 } else {
-                    confirm(`题号${qNum}未找到任何有效答案`);
+                    console.warn(`题号${qNum}未找到任何有效答案`);
                 }
             }
         } else { // 单选题
@@ -1088,21 +1135,35 @@ function answerFixes(testList, answerHistory) {
                 });
                 return;
             } else {
-                let ansStr = answerHistory[qIndex][0]?.answer;
-                const copy = ansStr;
-                answerTable[qIndex][ansStr[0].charCodeAt(0) - 'A'.charCodeAt(0)] = 0;
-                while(answerTable[qIndex][ansStr[0].charCodeAt(0) - 'A'.charCodeAt(0)] === 0) {
-                    ansStr = String.fromCharCode((ansStr[0].charCodeAt(0) - 'A'.charCodeAt(0) + 1) % 4 + 'A'.charCodeAt(0));
+                let ansStr = answerHistory[qIndex]?.[0]?.answer;
+                if (!ansStr) {
+                    console.warn(`题号${qNum}未找到任何有效答案`);
+                    return;
                 }
-                if (ansStr && ansStr !== '\u0000') {
+                // 归一化为大写，避免小写答案写入无效槽位
+                ansStr = String(ansStr).trim().toUpperCase();
+                const table = answerTable[qIndex];
+                const wrongIdx = ansStr.charCodeAt(0) - 'A'.charCodeAt(0);
+                if (wrongIdx >= 0 && wrongIdx < table.length) {
+                    table[wrongIdx] = 0;
+                }
+                // 在真实选项数范围内轮转寻找下一个未知对错的选项（不硬编码 4 个）
+                let nextIdx = -1;
+                for (let step = 1; step <= table.length; step++) {
+                    const base = wrongIdx >= 0 ? wrongIdx : -1;
+                    const idx = (base + step + table.length * 2) % table.length;
+                    if (table[idx] !== 0) {
+                        nextIdx = idx;
+                        break;
+                    }
+                }
+                if (nextIdx >= 0) {
                     answerJson.push({
                         "题号": qNum,
-                        "答案": ansStr
+                        "答案": String.fromCharCode(nextIdx + 'A'.charCodeAt(0))
                     });
                 } else {
-                    console.log('copy:', copy);
-                    console.log('ansStr:', ansStr);
-                    confirm(`题号${qNum}未找到任何有效答案`);
+                    console.warn(`题号${qNum}所有选项均已尝试且失败`);
                 }
             }
         }
@@ -1149,6 +1210,11 @@ function extractQuizData(doc) {
     const images = [];
     for (const q of doc.querySelectorAll('.TiMu.newTiMu')) {
         const num = q.querySelector('i.fl')?.textContent.trim() ?? '';
+        if (!num) {
+            // 无题号的题目无法在回填阶段匹配，直接跳过避免串题
+            console.warn('extractQuizData: 跳过一道无题号的题目');
+            continue;
+        }
         const qtype = q.querySelector('.newZy_TItle')?.textContent.trim() ?? '';
         const stem = _nodeToText(q.querySelector('.fontLabel'), images);
         const options = [...q.querySelectorAll('li')].map(li => _nodeToText(li, images));
@@ -1255,15 +1321,17 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                             console.log('第三层回调执行');
                             console.log('找到的内层文档数目:', InnerDocs.length);
                             const needSkip = outerDoc.querySelectorAll('.ans-job-icon');
+                            // 任务点图标未渲染时按内层文档数兜底，避免整章被误判已完成
+                            const totalTasks = needSkip.length > 0 ? needSkip.length : InnerDocs.length;
                             let taskCount = 0;
                             async function runTasksSerially() {
                                 for (const { innerDoc, Type } of InnerDocs) { // for...of 防错乱
                                     console.log(`处理 ${Type} 任务点...`);
                                     try {    
-                                        if (taskCount >= needSkip.length) {
+                                        if (taskCount >= totalTasks) {
                                             console.log('已处理完所有任务点，准备跳转到下一章节');
                                             if (Type === 'Work') prama = 0; 
-                                        } else if (needSkip[taskCount].getAttribute('aria-label') === '任务点已完成') {
+                                        } else if (needSkip.length > 0 && needSkip[taskCount].getAttribute('aria-label') === '任务点已完成') {
                                             console.log('任务点已完成，跳过');
                                             if (Type === 'Work') prama = 0; 
                                         } else if (Type === 'Video') {
@@ -1372,7 +1440,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                             //confirm('[调试],已获取到答案历史，准备修补');
                                                             let answerJson = answerFixes(testList, answerHistory);
                                                             if (answerJson.length === 0) {
-                                                                confirm('fix答案失败');
+                                                                console.warn('修补答案失败，跳过本次提交');
                                                                 resolve();
                                                                 return;
                                                             } else {
@@ -1432,33 +1500,49 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 images: quizPayload.images
                                                             };
                                                              window._uxWs.send(JSON.stringify(msg));
-                                                            await new Promise(resolve => {
+                                                            const answered = await new Promise(resolve => {
+                                                                let settled = false;
+                                                                const ws = window._uxWs;
+                                                                function settle(value) {
+                                                                    if (settled) return;
+                                                                    settled = true;
+                                                                    clearTimeout(timer);
+                                                                    ws.removeEventListener('message', onMessage);
+                                                                    resolve(value);
+                                                                }
+                                                                // 超时兜底：避免监听器泄漏与流程永久挂起
+                                                                const timer = setTimeout(() => {
+                                                                    console.warn('等待答案超时，跳过本次答题提交');
+                                                                    settle(false);
+                                                                }, 300000);
                                                                 function onMessage(event) {
                                                                     try {
-                                                                        // 判断是否收到的是答案json（一般不是"收到"而是json字符串）
                                                                         let answerJson;
                                                                         try {
                                                                             answerJson = JSON.parse(event.data);
                                                                         } catch (e) {
                                                                             // 不是json就忽略
                                                                             if (event.data === '收到') {
-                                                                                window._uxWs.removeEventListener('message', onMessage);
                                                                                 console.log('收到Python回信，继续后续流程');
-                                                                                resolve();
+                                                                                settle(true);
                                                                             }
                                                                             return;
                                                                         }
+                                                                        if (!Array.isArray(answerJson)) return;
                                                                         // 如果能解析为json，自动填答
                                                                         autoFillAnswers(testList, answerJson);
-                                                                        window._uxWs.removeEventListener('message', onMessage);
                                                                         console.log('已自动填充答案');
-                                                                        resolve();
+                                                                        settle(true);
                                                                     } catch (e) {
                                                                         console.warn('处理回信时出错', e);
                                                                     }
                                                                 }
-                                                                window._uxWs.addEventListener('message', onMessage);
+                                                                ws.addEventListener('message', onMessage);
                                                             });
+                                                            if (!answered) {
+                                                                resolve();
+                                                                return;
+                                                            }
                                                             //confirm('已创建答案，准备提交');
                                                             submitBtn.click();
                                                             await timeSleep(DEFAULT_SLEEP_TIME);
@@ -1509,7 +1593,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                             
                                         }
                                     } finally {
-                                        console.log(`任务点 ${taskCount + 1} / ${needSkip.length} 已处理`);
+                                        console.log(`任务点 ${taskCount + 1} / ${totalTasks} 已处理`);
                                         taskCount++;
                                     }
                                 }
@@ -1623,8 +1707,8 @@ function main() {
     }
 }
 
-Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
-Object.defineProperty(document, 'hidden', { get: () => false });
+Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
+Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
 
 document.addEventListener('visibilitychange', function(e) {
     e.stopImmediatePropagation();

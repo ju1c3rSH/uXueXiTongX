@@ -92,13 +92,14 @@ class TaskManager(QObject):
 
     @pyqtSlot(str, list, result=int)
     def dispatch(self, task_name: str, args: list) -> int:
-        """分发业务到工作线程并返回业务ID"""
+        """分发业务到工作线程并返回业务ID（线程不可用时返回 -1）"""
         job_id = next(self._job_id_counter)
         logging.info("执行业务 '%s' (ID: %d)", task_name, job_id)
         if self._thread.isRunning():
             self._execute.emit(job_id, task_name, args)
         else:
-            logging.error("工作线程未启动。")
+            logging.error("工作线程未启动, 任务 '%s' 未派发", task_name)
+            return -1
         return job_id
 
     @pyqtSlot(int, object)
@@ -120,6 +121,8 @@ class TaskManager(QObject):
 
     def close(self) -> None:
         """清理工作线程和业务执行器"""
+        # 将 driver_quit 经信号投递到工作线程执行（直接调用会在 GUI 主线程同步跑网络 I/O 导致退出时卡顿）
+        self._execute.emit(0, "driver_quit", [])
         self._thread.quit()
-        self._executor.shutdown()
+        self._thread.wait(15000)
         logging.info("程序已退出")

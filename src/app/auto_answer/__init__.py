@@ -2,6 +2,7 @@
 
 __all__ = ["answer_questions"]
 
+import base64
 import json
 import logging
 from pathlib import Path
@@ -44,12 +45,9 @@ async def answer_questions() -> None:
         else:
             extract_font_from_html(raw, ttf_path)
 
-        img_html = "<html><body>"
-        for img in quiz_data.get("images", []):
-            img_html += f'<img src="{img["src"]}">'
-        img_html += "</body></html>"
+        # 直接按 JS 端索引处理图片，避免 HTML 往返与 URL 去重导致 [图片#N] 错位
         processor = ImageProcessor(img_save_dir)
-        _, image_refs = await processor.process(img_html)
+        image_refs = await processor.process_images(quiz_data.get("images", []))
 
         questions = []
         for q in quiz_data.get("questions", []):
@@ -72,8 +70,13 @@ async def answer_questions() -> None:
             await f.write(json.dumps(questions, ensure_ascii=False, indent=2))
         logging.info("题目已保存到 %s, 共 %d 题",
                      questions_path, len(questions))
-    create_font_mapping(ttf_path, std_font_path, mapping_json_path)
-    decode_questions(questions_path, decoded_json_path, mapping_json_path)
+    try:
+        create_font_mapping(ttf_path, std_font_path, mapping_json_path)
+        decode_questions(questions_path, decoded_json_path, mapping_json_path)
+    except Exception:
+        logging.warning("字体解密失败，将以原始文本提交答题")
+        import shutil
+        shutil.copy2(str(questions_path), str(decoded_json_path))
 
     quiz_cfg = ConfigProvider.get_quiz()
     ai_cfg = ConfigProvider.get_ai()

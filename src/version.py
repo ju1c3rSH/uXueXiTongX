@@ -1,4 +1,4 @@
-"""Auto-generated version from git history. Falls back to "1.0.0" when .git unavailable."""
+"""Auto-generated version from git history. Falls back to "0.0.0" when .git unavailable."""
 
 import subprocess
 from pathlib import Path

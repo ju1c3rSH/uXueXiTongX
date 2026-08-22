@@ -17,6 +17,7 @@ class ScriptPage(ScrollArea):
         self.backend = backend
         self._busy = False
         self._error_connected = False
+        self._pending_job = None
         self._setup_ui()
 
         self._log_signal = LogSignal()
@@ -112,14 +113,14 @@ class ScriptPage(ScrollArea):
         log_header = QWidget()
         log_h = QHBoxLayout(log_header)
         log_h.setContentsMargins(0, 0, 0, 0)
-        lbl_log = QLabel(tr("Logcat"))
-        lbl_log.setStyleSheet("font-size: 16px; font-weight: bold;")
-        log_h.addWidget(lbl_log)
+        self._lbl_log = QLabel(tr("Logcat"))
+        self._lbl_log.setStyleSheet("font-size: 16px; font-weight: bold;")
+        log_h.addWidget(self._lbl_log)
         log_h.addStretch()
-        btn_clear = QPushButton(tr("Clear"))
-        btn_clear.setFixedSize(60, 24)
-        btn_clear.setStyleSheet("font-size: 12px;")
-        log_h.addWidget(btn_clear)
+        self._btn_clear = QPushButton(tr("Clear"))
+        self._btn_clear.setFixedSize(60, 24)
+        self._btn_clear.setStyleSheet("font-size: 12px;")
+        log_h.addWidget(self._btn_clear)
         layout.addWidget(log_header)
 
         self._log_view = QPlainTextEdit()
@@ -130,7 +131,7 @@ class ScriptPage(ScrollArea):
             "font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace; font-size: 12px;"
         )
         layout.addWidget(self._log_view, stretch=1)
-        btn_clear.clicked.connect(self._log_view.clear)
+        self._btn_clear.clicked.connect(self._log_view.clear)
         self.setWidget(view)
         self.setWidgetResizable(True)
 
@@ -149,15 +150,20 @@ class ScriptPage(ScrollArea):
         self.btn_launch.setText(tr("Launching..."))
 
         def done(jid, r):
+            if jid != self._pending_job:
+                return
             self._busy = False
             self.btn_launch.setEnabled(True)
             self.btn_launch.setText(tr("Launch Browser"))
-            self.btn_inject.setEnabled(True)
-            InfoBar.success(tr("Done"), tr("Browser launched"), parent=self)
+            if r:
+                self.btn_inject.setEnabled(True)
+                InfoBar.success(tr("Done"), tr("Browser launched"), parent=self)
+            else:
+                InfoBar.error(tr("Launch Failed"), tr("Could not launch any browser"), parent=self, duration=0)
             self.backend.finished.disconnect(done)
 
         self.backend.finished.connect(done)
-        self.backend.dispatch("launch_driver", [])
+        self._pending_job = self.backend.dispatch("launch_driver", [])
 
     def _on_inject(self):
         if not self._guard():
@@ -168,15 +174,20 @@ class ScriptPage(ScrollArea):
         self.btn_inject.setText(tr("Injecting..."))
 
         def done(jid, r):
+            if jid != self._pending_job:
+                return
             self._busy = False
             self.btn_inject.setEnabled(True)
             self.btn_inject.setText(tr("Inject Script"))
-            self.btn_mouse.setEnabled(True)
-            InfoBar.success(tr("Done"), tr("Script injected"), parent=self)
+            if r:
+                self.btn_mouse.setEnabled(True)
+                InfoBar.success(tr("Done"), tr("Script injected"), parent=self)
+            else:
+                InfoBar.error(tr("Injection Failed"), tr("Browser is not running."), parent=self, duration=0)
             self.backend.finished.disconnect(done)
 
         self.backend.finished.connect(done)
-        self.backend.dispatch("launch_script", [])
+        self._pending_job = self.backend.dispatch("launch_script", [])
 
     def _on_mouse(self):
         if not self._guard():
@@ -207,13 +218,15 @@ class ScriptPage(ScrollArea):
         self.btn_launch.setText(tr("Launch Browser"))
         self.btn_inject.setText(tr("Inject Script"))
         self.btn_mouse.setText(tr("Start Mouse"))
-        
+        self._lbl_log.setText(tr("Logcat"))
+        self._btn_clear.setText(tr("Clear"))
+
         self.group.titleLabel.setText(tr("Behavior"))
-        
+
         self.sw_keep.titleLabel.setText(tr("Keep Login"))
         self.sw_keep.contentLabel.setText(tr("Restore cookies on startup"))
-        
+
         self.sw_speed.titleLabel.setText(tr("Force Speed"))
         self.sw_speed.contentLabel.setText(tr("Override playback rate"))
-        
+
         self._speed_card.titleLabel.setText(tr("Speed"))

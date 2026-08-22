@@ -85,8 +85,15 @@ if __name__ == "__main__":
     font = QFont("Microsoft YaHei", 9)
     application.setFont(font)
     
-    from qfluentwidgets import qconfig
+    from qfluentwidgets import qconfig, setTheme, setThemeColor, Theme
     qconfig.set(qconfig.fontFamilies, ["Microsoft YaHei", "Microsoft YaHei UI", "SimHei", "Segoe UI"])
+
+    ui_cfg = utils.global_config.get("ui", {})
+    mode = ui_cfg.get("fluent_mode", "auto")
+    setTheme({"light": Theme.LIGHT, "dark": Theme.DARK}.get(mode, Theme.AUTO))
+    accent = ui_cfg.get("theme", "aoguchi")
+    from gui_fluent.pages.theme_page import THEME_COLORS
+    setThemeColor(THEME_COLORS.get(accent, "#6bb3b7"))
 
     from gui_fluent.i18n import set_language
     ui_lang = utils.global_config.get("ui", {}).get("language", "en")

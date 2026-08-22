@@ -18,12 +18,16 @@ def writable_path(*relative_path: str) -> Path:
     return abs_path
 
 def ensure_file(path: Path) -> None:
-    """确保文件存在, 不存在则创建一个空文件(path应对应临时文件)"""
+    """确保文件存在, 不存在则创建一个空文件(path应对应临时文件).
+    无后缀名的路径视为目录，创建为目录。"""
     if path.exists():
-        logging.info("文件 '%s' 已存在", path.name)
-    else:
+        logging.info("'%s' 已存在", path.name)
+    elif path.suffix:
         path.touch(exist_ok=True)
         logging.info("文件 '%s' 创建成功", path.name)
+    else:
+        path.mkdir(parents=True, exist_ok=True)
+        logging.info("目录 '%s' 创建成功", path.name)
 
 def check_file(path: Path) -> None:
     """检查文件是否正常, 如果不正常则抛出警告(path应对应资源文件)"""
