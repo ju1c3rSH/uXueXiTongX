@@ -11,7 +11,7 @@
 - **[@chaolucky18](https://github.com/chaolucky18)** 的 [xuexitongScript](https://github.com/chaolucky18/xuexitongScript) —— 原始 JS 自动化脚本
 - **[@unraous](https://github.com/unraous)** 的 [uXuexitongJS](https://github.com/unraous/uXuexitongJS) —— 加入 Python 后端与 AI 答题能力
 
-感谢两位前作者的贡献。本项目在以上基础上全面重写并修复大量问题，作为独立项目维护。
+感谢两位前作者的贡献。本项目在以上基础上进行重写并修复一些已知问题，加入了一些特性 作为独立项目维护。
 
 ---
 
