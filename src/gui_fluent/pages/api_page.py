@@ -1,4 +1,4 @@
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton
 from qfluentwidgets import ScrollArea, LineEdit, PasswordLineEdit
 from qfluentwidgets import SwitchSettingCard
 from qfluentwidgets import PrimaryPushButton, InfoBar
@@ -39,14 +39,14 @@ class ApiPage(ScrollArea):
         self.lbl_url.setStyleSheet("font-size: 14px;")
         layout.addWidget(self.lbl_url)
         self.base_url = LineEdit()
-        self.base_url.setText(oa.get("base_url", "https://api.moonshot.cn/v1"))
+        self.base_url.setText(oa.get("base_url", "https://api.deepseek.com"))
         layout.addWidget(self.base_url)
 
         self.lbl_model = QLabel(tr("Model"))
         self.lbl_model.setStyleSheet("font-size: 14px;")
         layout.addWidget(self.lbl_model)
         self.model = LineEdit()
-        self.model.setText(oa.get("model", "kimi-k2-0905-preview"))
+        self.model.setText(oa.get("model", "deepseek-v4-flash"))
         layout.addWidget(self.model)
 
         self.vision = SwitchSettingCard(
@@ -55,6 +55,11 @@ class ApiPage(ScrollArea):
         )
         self.vision.setChecked(oa.get("enable_vision", False))
         layout.addWidget(self.vision)
+
+        self.test_btn = QPushButton(tr("Test Connection"))
+        self.test_btn.setMinimumHeight(36)
+        self.test_btn.clicked.connect(self._on_test)
+        layout.addWidget(self.test_btn)
 
         self.btn = PrimaryPushButton(FIF.SAVE, tr("Save"))
         self.btn.setMinimumHeight(40)
@@ -74,6 +79,29 @@ class ApiPage(ScrollArea):
         save_config()
         InfoBar.success(tr("Saved"), tr("API config saved"), parent=self)
 
+    def _on_test(self):
+        self.test_btn.setEnabled(False)
+        self.test_btn.setText(tr("Testing..."))
+        self._test_job = self.backend.dispatch("test_api_connection", [])
+
+        def done(jid, r):
+            # 只处理自己派发的任务，避免其他任务完成时误报
+            if jid != getattr(self, "_test_job", None):
+                return
+            if r and isinstance(r, (list, tuple)) and len(r) == 2 and r[0] is True:
+                InfoBar.success(tr("Connection OK"), str(r[1]), parent=self)
+            else:
+                msg = r[1] if isinstance(r, (list, tuple)) and len(r) == 2 else str(r)
+                InfoBar.error(tr("Connection Failed"), msg, parent=self, duration=0)
+            self.test_btn.setEnabled(True)
+            self.test_btn.setText(tr("Test Connection"))
+            try:
+                self.backend.finished.disconnect(done)
+            except TypeError:
+                pass
+
+        self.backend.finished.connect(done)
+
     def retranslate(self):
         self.title.setText(tr("API"))
         self.lbl_key.setText(tr("API Key"))
@@ -82,3 +110,4 @@ class ApiPage(ScrollArea):
         self.vision.setTitle(tr("Vision"))
         self.vision.setContent(tr("Enable multi-modal image input"))
         self.btn.setText(tr("Save"))
+        self.test_btn.setText(tr("Test Connection"))

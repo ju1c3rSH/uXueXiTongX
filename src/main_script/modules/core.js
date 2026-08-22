@@ -26,53 +26,53 @@
  */
 
 
-const DEFAULT_TEST_OPTION = globalThis.LAUNCH_OPTION ?? 0;
-const DEFAULT_SPEED_OPTION = globalThis.FORCE_SPEED ?? false;
-const DEFAULT_SPEED = globalThis.SPEED ?? 2;
+var DEFAULT_TEST_OPTION = globalThis.LAUNCH_OPTION ?? 0;
+var DEFAULT_SPEED_OPTION = globalThis.FORCE_SPEED ?? false;
+var DEFAULT_SPEED = globalThis.SPEED ?? 2;
 
 console.log('测试选项:', DEFAULT_TEST_OPTION);
 console.log('强制倍速选项:', DEFAULT_SPEED_OPTION);
 console.log('默认倍速:', DEFAULT_SPEED);
 
-const POLL_INTERVAL_MS = globalThis.POLL_INTERVAL_MS ?? 100;
-const DEFAULT_SLEEP_TIME = Math.floor(POLL_INTERVAL_MS * 4 + Math.random() * POLL_INTERVAL_MS * 2); // 默认延迟 = poll_interval_ms*4 ± 50%
-const DEFAULT_INTERVAL_TIME = Math.max(50, Math.floor(POLL_INTERVAL_MS * 0.85)); // 默认轮询间隔 = poll_interval_ms*0.85
-const DEFAULT_TRY_COUNT = globalThis.POLL_MAX_RETRY ?? 50; // 默认最大尝试次数50次
+var POLL_INTERVAL_MS = globalThis.POLL_INTERVAL_MS ?? 100;
+var DEFAULT_SLEEP_TIME = Math.floor(POLL_INTERVAL_MS * 4 + Math.random() * POLL_INTERVAL_MS * 2); // 默认延迟 = poll_interval_ms*4 ± 50%
+var DEFAULT_INTERVAL_TIME = Math.max(50, Math.floor(POLL_INTERVAL_MS * 0.85)); // 默认轮询间隔 = poll_interval_ms*0.85
+var DEFAULT_TRY_COUNT = globalThis.POLL_MAX_RETRY ?? 50; // 默认最大尝试次数50次
 
-const COURSE_TREE_ID = 'coursetree'; 
-const COURSE_TREE_NODE_FEATURE_CLASS = 'div.posCatalog_select';
-const COURSE_TREE_NODE_TITLE_FEATURE_CLASS = 'span.posCatalog_title';
-const COURSE_TREE_NODE_CURRENT_FEATURE_CLASS = 'posCatalog_active';
-const COURSE_TREE_NODE_INTERACT_FEATURE_CLASS = 'span.posCatalog_name';
-const COURSE_TREE_NODE_UNFINISHED_FEATURE_CLASS = '.jobUnfinishCount';
+var COURSE_TREE_ID = 'coursetree'; 
+var COURSE_TREE_NODE_FEATURE_CLASS = 'div.posCatalog_select';
+var COURSE_TREE_NODE_TITLE_FEATURE_CLASS = 'span.posCatalog_title';
+var COURSE_TREE_NODE_CURRENT_FEATURE_CLASS = 'posCatalog_active';
+var COURSE_TREE_NODE_INTERACT_FEATURE_CLASS = 'span.posCatalog_name';
+var COURSE_TREE_NODE_UNFINISHED_FEATURE_CLASS = '.jobUnfinishCount';
 
-const VIDEO_IFRAME_ID = 'video';
-const VIDEO_QUESTION_ID = 'ext-comp-1046'; 
-const VIDEO_QUESTION_COMPLETE_ID = 'videoquiz-continue';
-const VIDEO_QUESTION_SUBMITTING_ID = 'videoquiz-submitting';
-const VIDEO_PLAY_FEATURE_CLASS = '.vjs-play-control';
-const VIDEO_ENDED_FEATURE_CLASS = 'vjs-ended';
-const VIDEO_IFRAME_FEATURE_CLASS = 'ans-insertvideo-online';
-const VIDEO_LAUNCH_FEATURE_CLASS = '.vjs-big-play-button';
-const VIDEO_PAUSED_FEATURE_CLASS = 'vjs-paused';
-const VIDEO_MUTEBTN_FEATURE_CLASS = '.vjs-mute-control';
-const VIDEO_PACELIST_FEATURE_CLASS = 'li.vjs-menu-item';
-const VIDEO_HAS_LAUNCHED_FEATURE_CLASS = 'vjs-has-started';
-const VIDEO_PACE_SELECTED_FEATURE_CLASS = 'vjs-menu-item-selected';
-const VIDEO_QUESTION_SUBMIT_FEATURE_CLASS = '.ans-videoquiz-submit';
-const VIDEO_QUESTION_RADIOS_FEATURE_CLASSES = '.tkItem_ul .ans-videoquiz-opt input[type="radio"]';
-const VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES = '.tkItem_ul .ans-videoquiz-opt input[type="checkbox"]';
+var VIDEO_IFRAME_ID = 'video';
+var VIDEO_QUESTION_ID = 'ext-comp-1046'; 
+var VIDEO_QUESTION_COMPLETE_ID = 'videoquiz-continue';
+var VIDEO_QUESTION_SUBMITTING_ID = 'videoquiz-submitting';
+var VIDEO_PLAY_FEATURE_CLASS = '.vjs-play-control';
+var VIDEO_ENDED_FEATURE_CLASS = 'vjs-ended';
+var VIDEO_IFRAME_FEATURE_CLASS = 'ans-insertvideo-online';
+var VIDEO_LAUNCH_FEATURE_CLASS = '.vjs-big-play-button';
+var VIDEO_PAUSED_FEATURE_CLASS = 'vjs-paused';
+var VIDEO_MUTEBTN_FEATURE_CLASS = '.vjs-mute-control';
+var VIDEO_PACELIST_FEATURE_CLASS = 'li.vjs-menu-item';
+var VIDEO_HAS_LAUNCHED_FEATURE_CLASS = 'vjs-has-started';
+var VIDEO_PACE_SELECTED_FEATURE_CLASS = 'vjs-menu-item-selected';
+var VIDEO_QUESTION_SUBMIT_FEATURE_CLASS = '.ans-videoquiz-submit';
+var VIDEO_QUESTION_RADIOS_FEATURE_CLASSES = '.tkItem_ul .ans-videoquiz-opt input[type="radio"]';
+var VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES = '.tkItem_ul .ans-videoquiz-opt input[type="checkbox"]';
 
-const PDF_IFRAME_ID = 'panView';
-const PDF_DOC_FEATURE_CLASS = 'insertdoc-online-pdf';
+var PDF_IFRAME_ID = 'panView';
+var PDF_DOC_FEATURE_CLASS = 'insertdoc-online-pdf';
 
-const IFRAME_LOADING_URL= 'about:blank';
-const NEXTBTN_ID = 'prevNextFocusNext';
-const OUTER_IFRAME_ID = 'iframe'; 
-const INNER_COURSE_IFRAME_ID = 'iframe.ans-attach-online';
-const INNER_COURSE_IFRAME_FEATURE_CLASS = 'ans-attach-online';
-const IFRAME_MAIN_FEATURE_CLASS = '.content'; // 适配左右目录布局
-const UNFINISHED_JOB_SELECTOR = '.ans-job-icon[aria-label="任务点未完成"]';
+var IFRAME_LOADING_URL= 'about:blank';
+var NEXTBTN_ID = 'prevNextFocusNext';
+var OUTER_IFRAME_ID = 'iframe'; 
+var INNER_COURSE_IFRAME_ID = 'iframe.ans-attach-online';
+var INNER_COURSE_IFRAME_FEATURE_CLASS = 'ans-attach-online';
+var IFRAME_MAIN_FEATURE_CLASS = '.content'; // 适配左右目录布局
+var UNFINISHED_JOB_SELECTOR = '.ans-job-icon[aria-label="任务点未完成"]';
 
 
 var allTaskDown = false; 

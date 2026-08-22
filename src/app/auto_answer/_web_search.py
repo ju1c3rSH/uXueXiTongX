@@ -13,7 +13,9 @@ def search_for_questions(questions: list[dict], max_results: int = 3) -> str:
     seen: set[str] = set()
 
     for q in questions:
-        query: str = q["题干"][:100]
+        query: str = q.get("题干", "")[:100]
+        if not query:
+            continue
         try:
             with DDGS() as ddgs:
                 results = ddgs.text(

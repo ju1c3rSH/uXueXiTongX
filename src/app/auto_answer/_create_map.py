@@ -69,7 +69,10 @@ def create_font_mapping(
             for enc_code in enc_cmap
         }
         for future in concurrent.futures.as_completed(futures):
-            result = future.result()
+            try:
+                result = future.result()
+            except Exception:
+                continue
             if result:
                 mapping[result[0]] = result[1]
 
