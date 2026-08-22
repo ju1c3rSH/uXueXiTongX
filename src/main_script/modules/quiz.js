@@ -164,7 +164,7 @@ function answerFixes(testList, answerHistory) {
                     "答案": ansStr
                 });
             } else {
-                confirm(`题号${qNum}未找到任何有效答案`);
+                console.warn(`题号${qNum}未找到任何有效答案`);
             }
 
         } else if (type === 'judge') { // 判断题
@@ -180,15 +180,15 @@ function answerFixes(testList, answerHistory) {
                 });
                 return;
             } else {
-                let ansStr = answerHistory[qIndex][0]?.answer;
-                ansStr = (ansStr[0] === '对' || ansStr[0] === 'A' || ansStr === 'true') ? 'false' : 'true';
+                let ansStr = answerHistory[qIndex]?.[0]?.answer || '';
+                ansStr = (ansStr[0] === '对' || ansStr[0] === 'A' || String(ansStr).toLowerCase() === 'true') ? 'false' : 'true';
                 if (ansStr) {
                     answerJson.push({
                         "题号": qNum,
                         "答案": ansStr
                     });
                 } else {
-                    confirm(`题号${qNum}未找到任何有效答案`);
+                    console.warn(`题号${qNum}未找到任何有效答案`);
                 }
             }
         } else { // 单选题
@@ -204,21 +204,35 @@ function answerFixes(testList, answerHistory) {
                 });
                 return;
             } else {
-                let ansStr = answerHistory[qIndex][0]?.answer;
-                const copy = ansStr;
-                answerTable[qIndex][ansStr[0].charCodeAt(0) - 'A'.charCodeAt(0)] = 0;
-                while(answerTable[qIndex][ansStr[0].charCodeAt(0) - 'A'.charCodeAt(0)] === 0) {
-                    ansStr = String.fromCharCode((ansStr[0].charCodeAt(0) - 'A'.charCodeAt(0) + 1) % 4 + 'A'.charCodeAt(0));
+                let ansStr = answerHistory[qIndex]?.[0]?.answer;
+                if (!ansStr) {
+                    console.warn(`题号${qNum}未找到任何有效答案`);
+                    return;
                 }
-                if (ansStr && ansStr !== '\u0000') {
+                // 归一化为大写，避免小写答案写入无效槽位
+                ansStr = String(ansStr).trim().toUpperCase();
+                const table = answerTable[qIndex];
+                const wrongIdx = ansStr.charCodeAt(0) - 'A'.charCodeAt(0);
+                if (wrongIdx >= 0 && wrongIdx < table.length) {
+                    table[wrongIdx] = 0;
+                }
+                // 在真实选项数范围内轮转寻找下一个未知对错的选项（不硬编码 4 个）
+                let nextIdx = -1;
+                for (let step = 1; step <= table.length; step++) {
+                    const base = wrongIdx >= 0 ? wrongIdx : -1;
+                    const idx = (base + step + table.length * 2) % table.length;
+                    if (table[idx] !== 0) {
+                        nextIdx = idx;
+                        break;
+                    }
+                }
+                if (nextIdx >= 0) {
                     answerJson.push({
                         "题号": qNum,
-                        "答案": ansStr
+                        "答案": String.fromCharCode(nextIdx + 'A'.charCodeAt(0))
                     });
                 } else {
-                    console.log('copy:', copy);
-                    console.log('ansStr:', ansStr);
-                    confirm(`题号${qNum}未找到任何有效答案`);
+                    console.warn(`题号${qNum}所有选项均已尝试且失败`);
                 }
             }
         }
@@ -265,6 +279,11 @@ function extractQuizData(doc) {
     const images = [];
     for (const q of doc.querySelectorAll('.TiMu.newTiMu')) {
         const num = q.querySelector('i.fl')?.textContent.trim() ?? '';
+        if (!num) {
+            // 无题号的题目无法在回填阶段匹配，直接跳过避免串题
+            console.warn('extractQuizData: 跳过一道无题号的题目');
+            continue;
+        }
         const qtype = q.querySelector('.newZy_TItle')?.textContent.trim() ?? '';
         const stem = _nodeToText(q.querySelector('.fontLabel'), images);
         const options = [...q.querySelectorAll('li')].map(li => _nodeToText(li, images));

@@ -126,9 +126,14 @@ function _scheduleChapterClick(chapterEl, cooldownMultiplier) {
     setTimeout(() => { nextCooldown = false; console.log('章节跳转冷却结束'); }, cooldownMs);
     timeSleep(DEFAULT_SLEEP_TIME).then(() => {
         console.log('即将跳转到下一章节');
-        chapterEl.click();
-        console.log('已点击章节:', chapterEl.title);
-        nextLock = false;
+        try {
+            chapterEl.click();
+            console.log('已点击章节:', chapterEl.title);
+        } catch (e) {
+            console.warn('点击章节元素失败:', e);
+        } finally {
+            nextLock = false;
+        }
     });
 }
 

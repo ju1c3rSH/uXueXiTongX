@@ -11,7 +11,7 @@ ddddocr
 pillow==11.3.0
 fonttools==4.60.1
 tomlkit==0.13.3
-duckduckgo-search==7.5.3
+ddgs>=9.0
 onnxruntime
 
 altgraph==0.17.4

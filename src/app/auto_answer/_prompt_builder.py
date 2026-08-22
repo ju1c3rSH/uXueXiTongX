@@ -26,12 +26,19 @@ def build_user_prompt(
     questions: list[dict[str, Any]], image_refs: list[dict[str, Any]]
 ) -> str:
     lines: list[str] = []
-    for idx, q in enumerate(questions, 1):
+    for q in questions:
         stem = resolve_placeholders(q.get("题干", ""), image_refs)
         opts = [
             resolve_placeholders(o, image_refs) for o in q.get("选项", [])
         ]
-        lines.append(f"{idx}. 题干:{stem}\n选项:{opts}\n")
+        # 必须展示真实题号：AI 返回的 question_id 以此为准，
+        # 否则分批作答时批内序号与全局题号错位导致答案映射失败
+        lines.append(
+            f"题号:{q.get('题号', '')}\n"
+            f"题型:{q.get('题型', '')}\n"
+            f"题干:{stem}\n"
+            f"选项:{opts}\n\n"
+        )
     return "".join(lines)
 
 
@@ -52,7 +59,7 @@ def build_system_prompt(search_context: str = "") -> str:
         "Output ONLY valid JSON (no markdown fences, no extra text):\n\n"
         '{"answers": [{"question_id": "1", "answer": "A"}, '
         '{"question_id": "2", "answer": "ACD"}]}\n\n'
-        "- question_id: original question number (string)\n"
+        "- question_id: copy the 题号 value from the input exactly (string)\n"
         "- Single-choice: single letter e.g. \"A\"\n"
         "- Multi-choice: concatenated letters e.g. \"ACD\"\n"
         "- True/False: \"对\" or \"错\"\n"
@@ -85,16 +92,18 @@ def _load_image_b64(path: str, max_dim: int = 1024) -> str | None:
 
 
 def build_vision_messages(
-    questions: list[dict[str, Any]], image_refs: list[dict[str, Any]]
+    questions: list[dict[str, Any]], image_refs: list[dict[str, Any]],
+    search_context: str = "",
 ) -> list[dict[str, Any]]:
     """为多模态模型构建消息（按题干→图片→选项→图片 的顺序交错排列）"""
     content: list[dict[str, Any]] = []
-    for idx, q in enumerate(questions, 1):
+    for q in questions:
         stem = q.get("题干", "")
         opts = q.get("选项", [])
 
         stem_resolved = resolve_placeholders(stem, image_refs)
-        content.append({"type": "text", "text": f"{idx}. 题干:{stem_resolved}"})
+        header = f"题号:{q.get('题号', '')} 题型:{q.get('题型', '')}"
+        content.append({"type": "text", "text": f"{header}\n题干:{stem_resolved}"})
         for n in sorted(_extract_indices(stem)):
             if n < len(image_refs):
                 b64 = _load_image_b64(image_refs[n].get("local_path", ""))
@@ -112,6 +121,6 @@ def build_vision_messages(
                         content.append({"type": "image_url", "image_url": {"url": b64}})
 
     return [
-        {"role": "system", "content": build_system_prompt()},
+        {"role": "system", "content": build_system_prompt(search_context)},
         {"role": "user", "content": content},
     ]

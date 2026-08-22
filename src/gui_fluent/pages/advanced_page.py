@@ -9,7 +9,7 @@ from qfluentwidgets import SettingCardGroup, SwitchSettingCard, InfoBar, Message
 from qfluentwidgets import FluentIcon as FIF
 
 from app import TaskManager
-from app.utils import global_config, save_config, init_config, static_path
+from app.utils import global_config, save_config, init_config, static_path, writable_path
 from ..i18n import tr
 
 
@@ -20,6 +20,7 @@ class AdvancedPage(ScrollArea):
         self._setup_ui()
 
     def _setup_ui(self):
+        self._spin_labels: list = []  # (QLabel, i18n key) 用于语言切换时重译
         view = QWidget()
         layout = QVBoxLayout(view)
         layout.setContentsMargins(36, 24, 36, 24)
@@ -130,6 +131,9 @@ class AdvancedPage(ScrollArea):
             w.valueChanged.connect(self._auto_save)
         self._temp.valueChanged.connect(self._auto_save)
         self._max_tok.valueChanged.connect(self._auto_save)
+        # 文本框用 editingFinished（失焦/回车）触发，避免只改这两项就关程序时丢失修改
+        self._proxy.editingFinished.connect(self._auto_save)
+        self._domains.editingFinished.connect(self._auto_save)
 
         # --- 恢复默认 ---
         layout.addSpacing(20)
@@ -160,6 +164,7 @@ class AdvancedPage(ScrollArea):
         lbl = QLabel(label)
         lbl.setStyleSheet("font-size: 14px;")
         layout.addWidget(lbl)
+        self._spin_labels.append((lbl, label))
         sp = SpinBox()
         sp.setRange(lo, hi)
         sp.setValue(int(float(value)))
@@ -199,11 +204,15 @@ class AdvancedPage(ScrollArea):
             return
 
         src = static_path("src", "resources", "toml", "default_config.toml")
-        dst = Path.cwd() / "config.toml"
+        dst = Path(writable_path("data", "config.toml"))
         shutil.copy2(str(src), str(dst))
 
         init_config()
         InfoBar.success(tr("Reset"), tr("Settings restored to defaults"), parent=self)
+        # Rebuild UI from fresh config — remove old widget first
+        old = self.viewport().findChild(QWidget)
+        if old:
+            old.setParent(None)
         self._setup_ui()
 
     def retranslate(self):
@@ -215,6 +224,8 @@ class AdvancedPage(ScrollArea):
         self.sw_continue.setContent(tr("When all chapters are done, keep cycling from chapter 1. Toggle requires script re-injection."))
         self._poll_card.setTitle(tr("Poll Interval (ms)"))
         self._retry_card.setTitle(tr("Max Retries"))
+        for lbl, key in getattr(self, "_spin_labels", []):
+            lbl.setText(tr(key))
         self.lbl_ai.setText(tr("AI"))
         self.lbl_network.setText(tr("Network"))
         self.lbl_proxy.setText(tr("HTTP Proxy"))

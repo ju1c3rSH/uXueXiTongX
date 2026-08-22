@@ -178,8 +178,8 @@ class ThemePage(ScrollArea):
         self._pv_cb.setChecked(True)
         layout.addLayout(row2)
 
-    def _on_mode_changed(self):
-        rb = self.sender()
+    def _on_mode_changed(self, btn=None):
+        rb = btn if btn is not None else self.sender()
         if rb == self.rb_light:
             setTheme(Theme.LIGHT)
             mode = "light"

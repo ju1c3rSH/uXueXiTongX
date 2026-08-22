@@ -61,13 +61,6 @@ class SettingsPage(ScrollArea):
         self.history_url.setText(ac.get("history_url", ""))
         layout.addWidget(self.history_url)
 
-        self.lbl4 = QLabel(tr("HTTP Proxy"))
-        self.lbl4.setStyleSheet("font-size: 14px;")
-        layout.addWidget(self.lbl4)
-        self.proxy = LineEdit()
-        self.proxy.setPlaceholderText("http://127.0.0.1:8080")
-        layout.addWidget(self.proxy)
-
         self.btn = PrimaryPushButton(FIF.SAVE, tr("Save"))
         self.btn.setMinimumHeight(40)
         self.btn.clicked.connect(self._on_save)
@@ -78,8 +71,9 @@ class SettingsPage(ScrollArea):
         self.setWidgetResizable(True)
 
     def _on_save(self):
+        browser_text = self.browser.currentText()
         ac = global_config.setdefault("auto_course", {})
-        ac["browser"] = self.browser.currentText()
+        ac["browser"] = "" if browser_text == "Auto" else browser_text
         ac["home_url"] = self.home_url.text()
         ac["history_url"] = self.history_url.text()
         save_config()
@@ -98,5 +92,4 @@ class SettingsPage(ScrollArea):
         self.lbl_lang.setText(tr("Language"))
         self.lbl2.setText(tr("Home URL"))
         self.lbl3.setText(tr("History URL"))
-        self.lbl4.setText(tr("HTTP Proxy"))
         self.btn.setText(tr("Save"))

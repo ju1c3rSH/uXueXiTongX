@@ -95,15 +95,17 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                             console.log('第三层回调执行');
                             console.log('找到的内层文档数目:', InnerDocs.length);
                             const needSkip = outerDoc.querySelectorAll('.ans-job-icon');
+                            // 任务点图标未渲染时按内层文档数兜底，避免整章被误判已完成
+                            const totalTasks = needSkip.length > 0 ? needSkip.length : InnerDocs.length;
                             let taskCount = 0;
                             async function runTasksSerially() {
                                 for (const { innerDoc, Type } of InnerDocs) { // for...of 防错乱
                                     console.log(`处理 ${Type} 任务点...`);
                                     try {    
-                                        if (taskCount >= needSkip.length) {
+                                        if (taskCount >= totalTasks) {
                                             console.log('已处理完所有任务点，准备跳转到下一章节');
                                             if (Type === 'Work') prama = 0; 
-                                        } else if (needSkip[taskCount].getAttribute('aria-label') === '任务点已完成') {
+                                        } else if (needSkip.length > 0 && needSkip[taskCount].getAttribute('aria-label') === '任务点已完成') {
                                             console.log('任务点已完成，跳过');
                                             if (Type === 'Work') prama = 0; 
                                         } else if (Type === 'Video') {
@@ -212,7 +214,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                             //confirm('[调试],已获取到答案历史，准备修补');
                                                             let answerJson = answerFixes(testList, answerHistory);
                                                             if (answerJson.length === 0) {
-                                                                confirm('fix答案失败');
+                                                                console.warn('修补答案失败，跳过本次提交');
                                                                 resolve();
                                                                 return;
                                                             } else {
@@ -272,33 +274,49 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 images: quizPayload.images
                                                             };
                                                              window._uxWs.send(JSON.stringify(msg));
-                                                            await new Promise(resolve => {
+                                                            const answered = await new Promise(resolve => {
+                                                                let settled = false;
+                                                                const ws = window._uxWs;
+                                                                function settle(value) {
+                                                                    if (settled) return;
+                                                                    settled = true;
+                                                                    clearTimeout(timer);
+                                                                    ws.removeEventListener('message', onMessage);
+                                                                    resolve(value);
+                                                                }
+                                                                // 超时兜底：避免监听器泄漏与流程永久挂起
+                                                                const timer = setTimeout(() => {
+                                                                    console.warn('等待答案超时，跳过本次答题提交');
+                                                                    settle(false);
+                                                                }, 300000);
                                                                 function onMessage(event) {
                                                                     try {
-                                                                        // 判断是否收到的是答案json（一般不是"收到"而是json字符串）
                                                                         let answerJson;
                                                                         try {
                                                                             answerJson = JSON.parse(event.data);
                                                                         } catch (e) {
                                                                             // 不是json就忽略
                                                                             if (event.data === '收到') {
-                                                                                window._uxWs.removeEventListener('message', onMessage);
                                                                                 console.log('收到Python回信，继续后续流程');
-                                                                                resolve();
+                                                                                settle(true);
                                                                             }
                                                                             return;
                                                                         }
+                                                                        if (!Array.isArray(answerJson)) return;
                                                                         // 如果能解析为json，自动填答
                                                                         autoFillAnswers(testList, answerJson);
-                                                                        window._uxWs.removeEventListener('message', onMessage);
                                                                         console.log('已自动填充答案');
-                                                                        resolve();
+                                                                        settle(true);
                                                                     } catch (e) {
                                                                         console.warn('处理回信时出错', e);
                                                                     }
                                                                 }
-                                                                window._uxWs.addEventListener('message', onMessage);
+                                                                ws.addEventListener('message', onMessage);
                                                             });
+                                                            if (!answered) {
+                                                                resolve();
+                                                                return;
+                                                            }
                                                             //confirm('已创建答案，准备提交');
                                                             submitBtn.click();
                                                             await timeSleep(DEFAULT_SLEEP_TIME);
@@ -349,7 +367,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                             
                                         }
                                     } finally {
-                                        console.log(`任务点 ${taskCount + 1} / ${needSkip.length} 已处理`);
+                                        console.log(`任务点 ${taskCount + 1} / ${totalTasks} 已处理`);
                                         taskCount++;
                                     }
                                 }
@@ -463,8 +481,8 @@ function main() {
     }
 }
 
-Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
-Object.defineProperty(document, 'hidden', { get: () => false });
+Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
+Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
 
 document.addEventListener('visibilitychange', function(e) {
     e.stopImmediatePropagation();

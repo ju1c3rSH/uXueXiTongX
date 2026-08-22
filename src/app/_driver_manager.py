@@ -53,12 +53,15 @@ class CourseHandler:
     def __init__(self, on_error: Callable[[str], None] | None = None):
         self._driver: webdriver.Firefox | webdriver.Edge | webdriver.Chrome | None = None
         self._ws_thread: threading.Thread | None = None
+        self._ws_started: bool = False
         self._mouse_thread: threading.Thread | None = None
         self._monitor_thread: threading.Thread | None = None
         self._ws_client_count: int = 0
         self._settings = load_settings()
         self._script_code: str = ""
         self._monitor_active: bool = False
+        self._monitor_generation: int = 0
+        self._answer_lock: asyncio.Lock = asyncio.Lock()
         self._on_error: Callable[[str], None] | None = on_error
 
     async def _messenger(self, websocket: websockets.ServerConnection) -> None:
@@ -68,59 +71,93 @@ class CourseHandler:
         ans_path: Path = get_path_config(False, "answers")
         try:
             async for msg in websocket:
-                data: dict = json.loads(msg)
-                if data.get("type") == "testDocHtml":
-                    html_str: str = data.get("html", "")
-                    logging.info("收到问题HTML, 长度: %d", len(html_str))
-                    async with aiofiles.open(que_path, "w", encoding="utf-8") as f:
-                        await f.write(html_str)
-                    logging.info("HTML已保存到 %s", que_path)
-                    await answer_questions()
-                    async with aiofiles.open(ans_path, encoding="utf-8") as f:
-                        ans_json = await f.read()
-                    await websocket.send(ans_json)
-
-                elif data.get("type") == "quizData":
-                    font_base64: str = data.get("fontBase64", "")
-                    ttf = get_path_config(False, "obf_font")
-                    ttf.write_bytes(base64.b64decode(font_base64))
-
-                    quiz_data: dict = {
-                        "fontBase64": font_base64,
-                        "questions": data.get("questions", []),
-                        "images": data.get("images", []),
-                    }
-                    async with aiofiles.open(que_path, "w", encoding="utf-8") as f:
-                        await f.write(json.dumps(quiz_data, ensure_ascii=False))
-                    logging.info("quizData已保存, %d 题, %d 图片",
-                                 len(quiz_data["questions"]), len(quiz_data["images"]))
-
-                    await answer_questions()
-
-                    async with aiofiles.open(ans_path, encoding="utf-8") as f:
-                        ans_json = await f.read()
-                    await websocket.send(ans_json)
-
-                elif data.get("type") == "configSync":
-                    payload: dict = data.get("payload", {})
-                    ac: dict = global_config.setdefault("auto_course", {})
-                    if payload.get("historyUrl"):
-                        ac["history_url"] = payload["historyUrl"]
-                    if payload.get("currentUrl"):
-                        ac["current_url"] = payload["currentUrl"]
-                    save_config()
-                    logging.info("\u914d\u7f6e\u5df2\u81ea\u52a8\u66f4\u65b0: %s", payload)
-                else:
-                    logging.info("收到\u975eHTML\u6d88\u606f: %s", data)
+                try:
+                    await self._handle_message(msg, websocket, que_path, ans_path)
+                except Exception:
+                    logging.exception("处理 WS 消息失败，连接保持")
         finally:
             self._ws_client_count -= 1
+
+    async def _handle_message(
+        self,
+        msg: str | bytes,
+        websocket: websockets.ServerConnection,
+        que_path: Path,
+        ans_path: Path,
+    ) -> None:
+        """处理单条消息（异常由调用方兜底，避免杀死整个连接）"""
+        try:
+            data: dict = json.loads(msg)
+        except json.JSONDecodeError:
+            logging.warning("收到非JSON消息，已忽略")
+            return
+        if data.get("type") == "testDocHtml":
+            html_str: str = data.get("html", "")
+            logging.info("收到问题HTML, 长度: %d", len(html_str))
+            async with self._answer_lock:
+                async with aiofiles.open(que_path, "w", encoding="utf-8") as f:
+                    await f.write(html_str)
+                logging.info("HTML已保存到 %s", que_path)
+                # 答题管线为同步重活，放入线程池执行，避免阻塞事件循环导致 keepalive 超时断连
+                await asyncio.to_thread(answer_questions)
+                async with aiofiles.open(ans_path, encoding="utf-8") as f:
+                    ans_json = await f.read()
+            await websocket.send(ans_json)
+
+        elif data.get("type") == "quizData":
+            font_base64: str = data.get("fontBase64", "")
+            ttf = get_path_config(False, "obf_font")
+            try:
+                ttf.write_bytes(base64.b64decode(font_base64)) if font_base64 else None
+            except Exception as e:
+                logging.warning("字体保存失败(将按无字体流程降级): %s", e)
+
+            quiz_data: dict = {
+                "fontBase64": font_base64,
+                "questions": data.get("questions", []),
+                "images": data.get("images", []),
+            }
+            async with self._answer_lock:
+                async with aiofiles.open(que_path, "w", encoding="utf-8") as f:
+                    await f.write(json.dumps(quiz_data, ensure_ascii=False))
+                logging.info("quizData已保存, %d 题, %d 图片",
+                             len(quiz_data["questions"]), len(quiz_data["images"]))
+                await asyncio.to_thread(answer_questions)
+                async with aiofiles.open(ans_path, encoding="utf-8") as f:
+                    ans_json = await f.read()
+            await websocket.send(ans_json)
+
+        elif data.get("type") == "configSync":
+            payload: dict = data.get("payload", {})
+            ac: dict = global_config.setdefault("auto_course", {})
+            if payload.get("historyUrl"):
+                ac["history_url"] = payload["historyUrl"]
+            if payload.get("currentUrl"):
+                ac["current_url"] = payload["currentUrl"]
+            save_config()
+            logging.info("\u914d\u7f6e\u5df2\u81ea\u52a8\u66f4\u65b0: %s", payload)
+        else:
+            logging.info("收到\u975eHTML\u6d88\u606f: %s", data)
 
     def _launch_websocket(self):
         """启动 WebSocket 服务器"""
         async def run(port: int = 8765):
-            async with websockets.serve(self._messenger, "localhost", port):
-                logging.info("WebSocket服务器已启动 ws://localhost:%d", port)
+            try:
+                server = await websockets.serve(self._messenger, "localhost", port)
+            except OSError as e:
+                # 绑定失败(端口占用等)必须复位标志并上报，否则 WS 功能静默失效直到重启
+                self._ws_started = False
+                msg = f"WebSocket 端口 {port} 绑定失败，答题功能不可用: {e}"
+                logging.error(msg)
+                if self._on_error:
+                    self._on_error(msg)
+                return
+            logging.info("WebSocket服务器已启动 ws://localhost:%d", port)
+            try:
                 await asyncio.Future()
+            finally:
+                server.close()
+                await server.wait_closed()
         asyncio.run(run())
 
     def _init_driver(
@@ -161,15 +198,19 @@ class CourseHandler:
         return cookies
 
     def _inject_cookies(self) -> None:
-        """注入用户 Cookie"""
         if self._settings.user_cookies.strip() == "":
             logging.info("用户 Cookie 为空, 跳过注入")
             return
 
         cookies = self._parse_cookies(self._settings.user_cookies)
+        injected = 0
         for cookie in cookies:
-            self._driver.add_cookie(cookie)
-        logging.info("已成功设置 %d 个 Cookie", len(cookies))
+            try:
+                self._driver.add_cookie(cookie)
+                injected += 1
+            except Exception as e:
+                logging.warning("Cookie 注入失败: %s → %s", cookie.get("name", "?"), e)
+        logging.info("已成功设置 %d / %d 个 Cookie", injected, len(cookies))
 
     def _init_script(self) -> str:
         """初始化 JS 脚本"""
@@ -192,17 +233,25 @@ class CourseHandler:
         return "\n".join([options, main_script])
 
     def _start_script_monitor(self) -> None:
-        """启动 JS 存活监控线程（双速检测）"""
-        if self._monitor_active:
+        """启动 JS 存活监控线程（双速检测 + 代际计数防新旧线程并存）"""
+        current = self._monitor_thread
+        if (
+            current is not None
+            and current.is_alive()
+            and getattr(current, "generation", -1) == self._monitor_generation
+        ):
+            logging.info("[uX] 存活监控已在运行中，跳过重复启动")
             return
-        self._monitor_active = True
+        # 代际 +1：旧线程（可能仍在最长 30s 的 sleep 中）唤醒后检测到代际不符即自行退出
+        self._monitor_generation += 1
+        gen = self._monitor_generation
 
         def monitor_loop():
             fast_mode = True
             fast_count = 0
             consecutive_failures = 0
             MAX_FAILURES = 3
-            while self._monitor_active:
+            while self._monitor_active and self._monitor_generation == gen:
                 if self._ws_client_count > 0:
                     fast_mode = False
                     fast_count = 0
@@ -239,11 +288,16 @@ class CourseHandler:
                 interval = 3 if fast_mode else 30
                 time.sleep(interval)
 
-            self._monitor_active = False
+            # 仅当代际仍有效时清除标志，避免被重启流程的新线程误清
+            if self._monitor_generation == gen:
+                self._monitor_active = False
 
-        self._monitor_thread = threading.Thread(target=monitor_loop, daemon=True)
-        self._monitor_thread.start()
-        logging.info("[uX] 存活监控已启动")
+        thread = threading.Thread(target=monitor_loop, daemon=True)
+        thread.generation = gen
+        self._monitor_thread = thread
+        self._monitor_active = True
+        thread.start()
+        logging.info("[uX] 存活监控已启动 (generation=%d)", gen)
 
     def _inject_script(self) -> None:
         """重新注入 JS 脚本"""
@@ -257,7 +311,10 @@ class CourseHandler:
             logging.error("[uX] JS 脚本重新注入失败: %s", e)
 
     def _launch_ws_server(self) -> None:
-        """启动 WebSocket 服务器线程"""
+        if self._ws_started:
+            logging.warning("WebSocket 服务器已在运行中，跳过重复启动")
+            return
+        self._ws_started = True
         self._ws_thread = threading.Thread(target=self._launch_websocket, daemon=True)
         self._ws_thread.start()
 
@@ -301,8 +358,10 @@ class CourseHandler:
         """刷新配置"""
         self._settings = load_settings()
 
-    def launch_driver(self) -> None:
-        """初始化浏览器驱动"""
+    def launch_driver(self) -> bool:
+        if self._driver is not None:
+            logging.warning("浏览器驱动已存在，请先执行 driver_quit")
+            return True
         if self._settings.browser == "":
             logging.info("未指定浏览器内核, 尝试依次启动 Firefox、Edge、Chrome")
         else:
@@ -322,11 +381,14 @@ class CourseHandler:
 
         if self._driver is None:
             logging.error("所有浏览器内核均启动失败, 请检查浏览器是否已安装")
-            return
+            return False
         self._open_website()
+        return True
 
-    def launch_script(self) -> None:
-        """启动并注入js脚本"""
+    def launch_script(self) -> bool:
+        if self._driver is None:
+            logging.error("浏览器驱动未启动，无法注入脚本")
+            return False
         self.refresh_settings()
         self._script_code = self._init_script()
         self._launch_ws_server()
@@ -338,23 +400,27 @@ class CourseHandler:
         logging.info("js脚本注入成功")
 
         self._start_script_monitor()
+        return True
 
     def pretend_active(self) -> None:
-        """模拟鼠标活动, 防止被检测为挂机"""
+        if self._mouse_thread is not None and self._mouse_thread.is_alive():
+            logging.warning("鼠标模拟已在运行中，跳过重复启动")
+            return
+
         def mouse_action():
             try:
                 while True:
+                    if self._driver is None:
+                        break
                     handles = self._driver.window_handles
                     self._driver.switch_to.window(handles[-1])
-
-                    # 模拟鼠标滚轮轻微滚动(向下/向上)
-                    scroll_value = secrets.randbelow(101) - 50  # -50 to 50
+                    scroll_value = secrets.randbelow(101) - 50
                     self._driver.execute_script(
                         "window.scrollBy(0, arguments[0]);",
                         scroll_value
                     )
-                    time.sleep(secrets.randbelow(31) + 30)  # 30 to 60
-            except WebDriverException as e:
+                    time.sleep(secrets.randbelow(31) + 30)
+            except (WebDriverException, AttributeError) as e:
                 msg = f"浏览器连接已断开，鼠标模拟线程退出: {e}"
                 logging.error(msg)
                 if self._on_error:
@@ -363,21 +429,24 @@ class CourseHandler:
         self._mouse_thread.start()
 
     def restart_browser(self) -> None:
-        """重启浏览器完整流程：关闭 → 启动 → 注入 → 鼠标模拟"""
         logging.info("===== 开始重启浏览器 =====")
+        # 通过代际失效旧监控线程：旧线程可能仍在最长 30s 的 sleep 中，
+        # 仅置 _monitor_active=False 会让重启后的新监控被"已在运行"守卫误跳过
+        self._monitor_generation += 1
         self._monitor_active = False
         self.driver_quit()
         time.sleep(2)
         self.refresh_settings()
-        self.launch_driver()
-        if self._driver is None:
+        if not self.launch_driver() or self._driver is None:
             msg = "浏览器重启失败：无法启动浏览器驱动"
             logging.error(msg)
             if self._on_error:
                 self._on_error(msg)
             return
         time.sleep(1)
-        self.launch_script()
+        if not self.launch_script():
+            logging.error("浏览器重启失败：脚本注入失败")
+            return
         time.sleep(1)
         self.pretend_active()
         logging.info("===== 浏览器重启完成 =====")
@@ -399,8 +468,12 @@ class CourseHandler:
             except WebDriverException:
                 logging.error("驱动被人为关闭, 保存 cookies 和 history_url 失败")
             finally:
-                self._driver.quit()
-                self._driver = None
+                # 先解除引用再退出，避免 quit() 对已死驱动抛异常导致残留非 None
+                driver, self._driver = self._driver, None
+                try:
+                    driver.quit()
+                except WebDriverException as e:
+                    logging.warning("驱动 quit() 异常(已忽略): %s", e)
                 logging.info("浏览器驱动已关闭")
         else:
             logging.info("浏览器驱动未启动")

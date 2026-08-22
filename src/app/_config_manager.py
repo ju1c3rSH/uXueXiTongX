@@ -2,11 +2,34 @@
 import logging
 from typing import Any
 
+from openai import OpenAI
+
 from .utils import global_config, save_config
 
 
 class Configuration:
     """全局配置读写类"""
+
+    def test_api_connection(self) -> tuple[bool, str]:
+        """测试 OpenAI 兼容接口连通性，返回 (ok, message)"""
+        cfg: dict = global_config.get("openai", {})
+        api_key: str = cfg.get("api_key", "")
+        base_url: str = cfg.get("base_url", "")
+        model: str = cfg.get("model", "")
+        if not api_key:
+            return False, "API key is empty"
+        if not base_url:
+            return False, "Base URL is empty"
+        try:
+            client = OpenAI(base_url=base_url, api_key=api_key, timeout=15)
+            client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": "Say OK"}],
+                max_tokens=5,
+            )
+            return True, f"OK ({model})"
+        except Exception as e:
+            return False, str(e)[:200]
 
     def set_config(self, keys: list[str], value: Any):
         """设置配置"""
@@ -22,6 +45,10 @@ class Configuration:
             except (ValueError, TypeError):
                 logging.error("[%s]应为数值，收到: %s (%s)", key_str, value, type(value).__name__)
                 return
+        # bool 是 int 子类，需显式排除，避免 speed=true 渲染出非法 JS 字面量
+        if keys[-1] in NUMERIC_KEYS and isinstance(value, bool):
+            logging.error("[%s]应为数值，收到布尔值: %s", key_str, value)
+            return
 
         tmp: dict = global_config
         for key in keys[:-1]:

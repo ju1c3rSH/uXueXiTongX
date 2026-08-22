@@ -36,12 +36,23 @@ function selectMenuItem(paceList) {
 }
 
 // 封装成函数，参数为 video 元素
+var uxRateLockedVideos = new WeakSet(); // 防止对同一视频重复注册倍速锁
+
 function forcePlaybackRate(videoDiv, targetRate = 2.0) {
     if (!videoDiv) {
         console.warn('未找到视频元素');
         return;
     }
     const video = videoDiv.querySelector('video'); // 获取容器内的视频元素
+    if (!video) {
+        console.warn('视频容器内未找到 <video> 元素，跳过倍速设置');
+        return;
+    }
+    if (uxRateLockedVideos.has(video)) {
+        console.log('该视频已锁定倍速，跳过重复处理');
+        return;
+    }
+    uxRateLockedVideos.add(video);
 
     console.log('当前视频为：', video);
     console.log('正在强制设置视频倍速:', video.playbackRate, '->', targetRate);
@@ -86,7 +97,16 @@ function forcePlaybackRate(videoDiv, targetRate = 2.0) {
 
 function waitForSubmitAndContinue(innerDoc) {
     return new Promise(resolve => {
+        let tries = 0;
+        const maxTries = 300; // 200ms * 300 = 60s 上限
         const interval = setInterval(function() {
+            tries++;
+            if (tries > maxTries) {
+                clearInterval(interval);
+                console.warn('等待提交结果超时');
+                resolve(false);
+                return;
+            }
             const submitting = innerDoc.getElementById(VIDEO_QUESTION_SUBMITTING_ID);
             if (submitting && submitting.style.display === 'none') {
                 clearInterval(interval);
@@ -94,9 +114,16 @@ function waitForSubmitAndContinue(innerDoc) {
                 const contBtn = innerDoc.getElementById(VIDEO_QUESTION_COMPLETE_ID);
                 if (contBtn && contBtn.style.display === 'block') {
                     contBtn.click();
+                    let contTries = 0;
+                    const contMax = 150; // 200ms * 150 = 30s 上限
                     const contInterval = setInterval(() => {
+                        contTries++;
                         if (contBtn.style.display !== 'block') {
                             clearInterval(contInterval);
+                            resolve(true);
+                        } else if (contTries > contMax) {
+                            clearInterval(contInterval);
+                            console.warn('等待继续按钮消失超时，按完成处理');
                             resolve(true);
                         }
                     }, 200);
@@ -109,56 +136,72 @@ function waitForSubmitAndContinue(innerDoc) {
 }
 
 function autoQuestionDeal(target, innerDoc) {
+    if (!target) {
+        console.error("没有找到目标元素");
+        return;
+    }
+    if (videoLock) {
+        console.log('互动题目正在处理中，跳过重复进入');
+        return;
+    }
     console.log('开始处理互动题目:', target);
     videoLock = true; // 锁定视频处理，防止多次点击
-    try {
-        if (target) {
-            let pollCount = 0;
-            const maxPoll = DEFAULT_TRY_COUNT; 
-            const poll = async () => {
-                if (target.style.visibility === '') {
-                    console.log('visi has been changed:', target.style.visibility);
-                    const radios = innerDoc.querySelectorAll(VIDEO_QUESTION_RADIOS_FEATURE_CLASSES);
-                    const checkboxes = innerDoc.querySelectorAll(VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES);
+    let pollCount = 0;
+    const maxPoll = DEFAULT_TRY_COUNT;
+    const releaseLock = () => { videoLock = false; };
+    const poll = async () => {
+        try {
+            if (target.style.visibility === '') {
+                console.log('visi has been changed:', target.style.visibility);
+                const radios = innerDoc.querySelectorAll(VIDEO_QUESTION_RADIOS_FEATURE_CLASSES);
+                const checkboxes = innerDoc.querySelectorAll(VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES);
 
-                    if (checkboxes.length > 0) {
-                        // 多选
-                        const n = checkboxes.length;
-                        for (let mask = 1; mask < (1 << n); mask++) {
-                            checkboxes.forEach(cb => cb.checked = false);
-                            for (let j = 0; j < n; j++) {
-                                if (mask & (1 << j)) {
-                                    checkboxes[j].click();
-                                }
+                if (checkboxes.length > 0) {
+                    // 多选
+                    const n = checkboxes.length;
+                    for (let mask = 1; mask < (1 << n); mask++) {
+                        checkboxes.forEach(cb => cb.checked = false);
+                        for (let j = 0; j < n; j++) {
+                            if (mask & (1 << j)) {
+                                checkboxes[j].click();
                             }
-                            console.log('正在提交多选题目');
-                            innerDoc.querySelector(VIDEO_QUESTION_SUBMIT_FEATURE_CLASS).click();
-                            const over = await waitForSubmitAndContinue(innerDoc);
-                            if (over) return;
                         }
-                    } else if (radios.length > 0) {
-                        // 单选
-                        for (const radio of radios) {
-                            radio.click();
-                            console.log('正在提交单选题目');
-                            innerDoc.querySelector(VIDEO_QUESTION_SUBMIT_FEATURE_CLASS).click();
-                            const over = await waitForSubmitAndContinue(innerDoc);
-                            if (over) return;
+                        console.log('正在提交多选题目');
+                        innerDoc.querySelector(VIDEO_QUESTION_SUBMIT_FEATURE_CLASS).click();
+                        const over = await waitForSubmitAndContinue(innerDoc);
+                        if (over) {
+                            releaseLock();
+                            return;
                         }
                     }
-                } else if (pollCount < maxPoll) {
-                    pollCount++;
-                    setTimeout(poll, DEFAULT_SLEEP_TIME);
+                } else if (radios.length > 0) {
+                    // 单选
+                    for (const radio of radios) {
+                        radio.click();
+                        console.log('正在提交单选题目');
+                        innerDoc.querySelector(VIDEO_QUESTION_SUBMIT_FEATURE_CLASS).click();
+                        const over = await waitForSubmitAndContinue(innerDoc);
+                        if (over) {
+                            releaseLock();
+                            return;
+                        }
+                    }
                 }
-            };
-            poll();
-        } else {
-            console.error("没有找到目标元素");
+                // 选项已试完或未找到作答元素
+                releaseLock();
+            } else if (pollCount < maxPoll) {
+                pollCount++;
+                setTimeout(poll, DEFAULT_SLEEP_TIME);
+            } else {
+                // 等待题目出现超时
+                releaseLock();
+            }
+        } catch (e) {
+            console.warn('autoQuestionDeal 执行异常:', e);
+            releaseLock();
         }
-    } catch (e) {
-        console.warn('autoQuestionDeal 执行异常:', e);
-    }
-    videoLock = false; // 解除视频处理锁
+    };
+    poll();
 }
 
 function findVideoElement(innerDoc) {
@@ -175,7 +218,6 @@ function findVideoElement(innerDoc) {
     } else {
         console.log('该章节为video,进行参数捕获', videoDiv);
         // 优化调试输出部分
-        console.log('该章节为video,进行参数捕获', videoDiv);
 
         // 使用一个通用函数处理元素检测日志
         function logElementStatus(element, name, found = true) {

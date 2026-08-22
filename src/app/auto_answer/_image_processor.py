@@ -55,6 +55,40 @@ class ImageProcessor:
 
         return str(soup), refs
 
+    async def process_images(self, entries: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+        """处理 quizData 携带的图片列表。
+
+        JS 端 extractQuizData 已按 [图片#N] 嵌入索引，此处必须按列表顺序
+        一一对应生成 refs（refs[i].index == i），否则占位符解析会错位。
+        相同 URL 的图片共享同一 ref 对象（下载/OCR 结果自动复用）。
+        """
+        refs: list[dict[str, Any]] = []
+        primary_by_src: dict[str, dict[str, Any]] = {}
+        to_process: list[dict[str, Any]] = []
+
+        for entry in entries or []:
+            src = str((entry or {}).get("src", "") or "")
+            if src and src in primary_by_src:
+                refs.append(primary_by_src[src])
+                continue
+            ref: dict[str, Any] = {
+                "index": len(refs),
+                "url": src,
+                "local_path": "",
+                "ocr_text": "",
+                "is_latex": "/ananas/latex/" in src,
+            }
+            refs.append(ref)
+            if src:
+                primary_by_src[src] = ref
+                to_process.append(ref)
+
+        if to_process:
+            async with aiohttp.ClientSession() as session:
+                tasks = [self._process_one(ref, session) for ref in to_process]
+                await asyncio.gather(*tasks, return_exceptions=True)
+        return refs
+
     async def _process_one(
         self, ref: dict[str, Any], session: aiohttp.ClientSession
     ) -> None:
@@ -84,6 +118,9 @@ class ImageProcessor:
         url = self._normalize_url(url)
         try:
             async with session.get(url, timeout=aiohttp.ClientTimeout(10)) as resp:
+                if resp.status != 200:
+                    logging.warning("图片下载失败 HTTP %d: %s", resp.status, url)
+                    return None
                 return await resp.read()
         except Exception:
             return None

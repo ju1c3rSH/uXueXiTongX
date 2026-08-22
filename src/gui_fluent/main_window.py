@@ -63,9 +63,13 @@ class MainWindow(FluentWindow):
 
     def _on_language_changed(self, lang):
         self.setWindowTitle("uXueXiTongX")
-        # Remove existing navigation items and re-add with translated labels
-        for key in list(self._page_map.keys()):
-            self.navigationInterface.removeWidget(key)
+        # 用 removeInterface 同时移除导航项与栈内页面，避免 QStackedLayout 条目翻倍错位
+        for key, (page, _, _, _) in self._page_map.items():
+            try:
+                self.removeInterface(page)
+            except Exception:
+                # 兜底：至少移除导航项
+                self.navigationInterface.removeWidget(key)
         self._rebuild_navigation()
         # Retranslate all sub-pages
         self.script_page.retranslate()
