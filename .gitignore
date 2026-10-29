@@ -19,4 +19,5 @@ pyrightconfig.json
 .claude/settings.local.json
 src/resources/version.txt
 .pytest_cache
+node_modules/
 
