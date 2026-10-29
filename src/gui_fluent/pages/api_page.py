@@ -82,12 +82,19 @@ class ApiPage(ScrollArea):
     def _on_test(self):
         self.test_btn.setEnabled(False)
         self.test_btn.setText(tr("Testing..."))
-        self._test_job = self.backend.dispatch("test_api_connection", [])
+
+        # 先连信号再派发：反序存在「结果已返回但槽未连上」的竞态，
+        # 会让按钮永久停在 Testing... 且回调闭包泄漏
+        my_id: list = [-1]
 
         def done(jid, r):
             # 只处理自己派发的任务，避免其他任务完成时误报
-            if jid != getattr(self, "_test_job", None):
+            if jid != my_id[0]:
                 return
+            try:
+                self.backend.finished.disconnect(done)
+            except TypeError:
+                pass
             if r and isinstance(r, (list, tuple)) and len(r) == 2 and r[0] is True:
                 InfoBar.success(tr("Connection OK"), str(r[1]), parent=self)
             else:
@@ -95,12 +102,21 @@ class ApiPage(ScrollArea):
                 InfoBar.error(tr("Connection Failed"), msg, parent=self, duration=0)
             self.test_btn.setEnabled(True)
             self.test_btn.setText(tr("Test Connection"))
-            try:
-                self.backend.finished.disconnect(done)
-            except TypeError:
-                pass
 
         self.backend.finished.connect(done)
+        job_id = self.backend.dispatch("test_api_connection", [])
+        if job_id < 0:
+            # 工作线程已停：无 finished 信号，就地复位
+            self.backend.finished.disconnect(done)
+            self.test_btn.setEnabled(True)
+            self.test_btn.setText(tr("Test Connection"))
+            InfoBar.error(
+                tr("Connection Failed"),
+                tr("Background worker is not running."),
+                parent=self, duration=0,
+            )
+            return
+        my_id[0] = job_id
 
     def retranslate(self):
         self.title.setText(tr("API"))

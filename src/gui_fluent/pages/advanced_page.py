@@ -20,6 +20,7 @@ class AdvancedPage(ScrollArea):
         self._setup_ui()
 
     def _setup_ui(self):
+        # 每次重建都重置，避免 reset 后残留已销毁控件的引用导致重译打到孤儿控件上
         self._spin_labels: list = []  # (QLabel, i18n key) 用于语言切换时重译
         view = QWidget()
         layout = QVBoxLayout(view)
@@ -209,10 +210,12 @@ class AdvancedPage(ScrollArea):
 
         init_config()
         InfoBar.success(tr("Reset"), tr("Settings restored to defaults"), parent=self)
-        # Rebuild UI from fresh config — remove old widget first
+        # 彻底销毁旧控件树再重建：setParent(None) 只会解除父子关系，
+        # 旧控件仍然存活（内存泄漏），且继续持有指向本页的信号连接
         old = self.viewport().findChild(QWidget)
-        if old:
+        if old is not None:
             old.setParent(None)
+            old.deleteLater()
         self._setup_ui()
 
     def retranslate(self):
