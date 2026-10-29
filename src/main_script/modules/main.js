@@ -217,11 +217,17 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 console.warn('修补答案失败，跳过本次提交');
                                                                 resolve();
                                                                 return;
-                                                            } else {
-                                                                autoFillAnswers(testList, answerJson);
-                                                                console.log('已自动填充答案');
-                                                                resolve();
                                                             }
+                                                            // 以实际填入题数判断：修补结果可能因选项类名不匹配而全部落空，
+                                                            // 此时提交等于交白卷，必须放弃
+                                                            const filled = autoFillAnswers(testList, answerJson);
+                                                            if (!filled) {
+                                                                console.warn('修补答案未能填入，跳过本次提交');
+                                                                resolve();
+                                                                return;
+                                                            }
+                                                            console.log(`已自动填充 ${filled} 道题修补答案`);
+                                                            resolve();
                                                             //confirm('已修补答案，准备提交');
                                                             submitBtn.click();
                                                             await timeSleep(DEFAULT_SLEEP_TIME);
@@ -295,17 +301,26 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                         try {
                                                                             answerJson = JSON.parse(event.data);
                                                                         } catch (e) {
-                                                                            // 不是json就忽略
-                                                                            if (event.data === '收到') {
-                                                                                console.log('收到Python回信，继续后续流程');
-                                                                                settle(true);
-                                                                            }
+                                                                            // 非 JSON 消息（如心跳/调试文本）直接忽略，等待超时兜底
+                                                                            console.debug('收到非JSON消息，忽略:', event.data);
                                                                             return;
                                                                         }
                                                                         if (!Array.isArray(answerJson)) return;
-                                                                        // 如果能解析为json，自动填答
-                                                                        autoFillAnswers(testList, answerJson);
-                                                                        console.log('已自动填充答案');
+                                                                        // Python 侧在管线异常时回传空数组
+                                                                        if (answerJson.length === 0) {
+                                                                            console.warn('答案为空数组，跳过本次填答');
+                                                                            settle(false);
+                                                                            return;
+                                                                        }
+                                                                        // 以「实际填入题数」而非数组长度判断：全部为 ERROR 占位时
+                                                                        // 数组非空但一题都填不上，此时提交只会交白卷
+                                                                        const filled = autoFillAnswers(testList, answerJson);
+                                                                        if (!filled) {
+                                                                            console.warn('未能填入任何答案，放弃提交以免交白卷');
+                                                                            settle(false);
+                                                                            return;
+                                                                        }
+                                                                        console.log(`已自动填充 ${filled} 道题`);
                                                                         settle(true);
                                                                     } catch (e) {
                                                                         console.warn('处理回信时出错', e);

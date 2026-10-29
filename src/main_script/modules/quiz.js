@@ -27,10 +27,58 @@ function findWorkElement(innerDoc) {
     return { testDoc, testList , submitBtn };
 }
 
+// 选项元素在页面上可能带 _dx 后缀（多选/单选/判断三种题型均出现过）。
+// 取选项与点选项必须用同一套选择器，否则会出现「取到选项却点不到」的静默失败。
+function findOptionSpan(quesDiv, key) {
+    return quesDiv.querySelector(
+        `span.num_option[data="${key}"], span.num_option_dx[data="${key}"]`
+    );
+}
+
+// 清除已选项。同样需兼容带/不带 _dx 的两种选中态类名，
+// 否则会出现「旧答案没清掉、新答案又点上」的双选中。
+function clearSelection(quesDiv) {
+    const checked = quesDiv.querySelectorAll(
+        'span.check_answer, span.check_answer_dx'
+    );
+    checked.forEach(span => span.click());
+}
+
+// 以「先定位 → 再清空 → 后点击」的顺序作答。
+// 顺序很重要：若先清空再定位，当目标选项在页面上不存在时，
+// 原本的作答会被清掉却无从重建，该题就从「原答案」退化为「空白」。
+// 返回是否成功填答。
+function applyAnswer(quesDiv, keys) {
+    const targets = keys.map(k => [k, findOptionSpan(quesDiv, k)]);
+    const hit = targets.filter(([, span]) => span);
+    if (hit.length === 0) return 0;
+    clearSelection(quesDiv);
+    hit.forEach(([, span]) => span.click());
+    return hit.length;
+}
+
 function autoFillAnswers(testList, answerJson) {
+    if (!Array.isArray(answerJson)) {
+        console.warn('autoFillAnswers: 答案不是数组，已跳过填答');
+        return 0;
+    }
+    let filled = 0;
     answerJson.forEach(item => {
-        const qNum = item["question_id"];
-        const ans = item["answer"];
+        if (!item || typeof item !== 'object') return;
+        // 兼容两种字段命名：AI 管线用 question_id/answer，
+        // 修补模式（answerFixes）沿用题号/答案
+        const qNum = String(item["question_id"] ?? item["题号"] ?? "").trim();
+        let ans = item["answer"] ?? item["答案"];
+        if (ans != null && typeof ans !== "string") {
+            ans = String(ans);
+        }
+        ans = ans == null ? '' : ans.trim().toUpperCase();
+        // Python 侧在批量失败时会写入 "ERROR" 占位，此处必须显式排除：
+        // 既避免把它当成合法选项去点击，也避免后续 ans[0] 抛 TypeError
+        if (qNum === '' || ans === '' || ans === 'ERROR') {
+            console.warn(`题号${qNum || '?'}答案无效(${JSON.stringify(item["answer"] ?? item["答案"])})，跳过`);
+            return;
+        }
         for (const quesDiv of testList) {
             const iTag = quesDiv.querySelector('i');
             if (iTag && iTag.textContent.trim() === qNum) {
@@ -43,53 +91,36 @@ function autoFillAnswers(testList, answerJson) {
                     else if (text.includes('判断') || text.includes('tru')) type = 'judge';
                     else if (text.includes('单选') || text.includes('sin')) type = 'single';
                 }
-                // 多选题
+                let keys = [];
                 if (type === 'multi') {
-                    // 先清除之前选中的多选项
-                    const checkedSpans = quesDiv.querySelectorAll('span.check_answer_dx');
-                    checkedSpans.forEach(span => span.click());
-
-                    let ansArr = [];
-                    if (typeof ans === "string") {
-                        if (ans.includes(',')) {
-                            ansArr = ans.split(',').map(s => s.trim());
-                        } else {
-                            ansArr = ans.split('').map(s => s.trim());
-                        }
-                    } else if (Array.isArray(ans)) {
-                        ansArr = ans;
-                    }
-                    for (const ch of ansArr) {
-                        const optSpan = quesDiv.querySelector(`span.num_option_dx[data="${ch}"]`);
-                        if (optSpan) optSpan.click();
-                        else console.warn(`题号${qNum}未找到选项${ch}`);
-                    }
+                    keys = ans.includes(',')
+                        ? ans.split(',').map(s => s.trim())
+                        : ans.split('').map(s => s.trim());
                 } else if (type === 'judge') {
-                    // 先清除之前选中的判断项
-                    const checkedSpans = quesDiv.querySelectorAll('span.check_answer');
-                    checkedSpans.forEach(span => span.click());
-
-                    let val = ans;
-                    if (val[0] === "A" || val[0] === "对" || val[0] === "t" || val[0] === "T" || val === true) val = "true";
-                    else if (val[0] === "B" || val[0] === "错" || val[0] === "f" || val[0] === "F" || val === false) val = "false";
-                    const optSpan = quesDiv.querySelector(`span.num_option[data="${val}"]`);
-                    if (optSpan) optSpan.click();
-                    else console.warn(`题号${qNum}未找到判断选项${val}`);
-                } else {
-                    // 单选题，先清除之前选中的
-                    const checkedSpans = quesDiv.querySelectorAll('span.check_answer');
-                    checkedSpans.forEach(span => span.click());
-
-                    for (const ch of ans) {
-                        const optSpan = quesDiv.querySelector(`span.num_option[data="${ch}"]`);
-                        if (optSpan) optSpan.click();
-                        else console.warn(`题号${qNum}未找到选项${ch}`);
+                    const first = ans[0];
+                    if (first === 'A' || first === '对' || first === 'T' || first === '正' || first === '√') {
+                        keys = ["true"];
+                    } else if (first === 'B' || first === '错' || first === 'F' || first === '误' || first === '×') {
+                        keys = ["false"];
+                    } else {
+                        console.warn(`题号${qNum}判断题答案无法识别: ${ans}，保留原选择`);
+                        return;
                     }
+                } else {
+                    // 单选：只取首字符，多余字符视为脏数据
+                    keys = [ans[0]];
+                }
+                const hits = applyAnswer(quesDiv, keys.filter(Boolean));
+                if (hits === 0) {
+                    console.warn(`题号${qNum}未找到对应选项(${keys.join(',')})，保留原选择`);
+                } else {
+                    filled++;
                 }
                 break;
             }
         }
     });
+    return filled;
 }
 
 function answerFixes(testList, answerHistory) {
@@ -111,7 +142,7 @@ function answerFixes(testList, answerHistory) {
         }
 
         if (type === 'multi') { // 多选题
-            const options = quesDiv.querySelectorAll('span.num_option_dx');
+            const options = quesDiv.querySelectorAll('span.num_option, span.num_option_dx');
             console.log('多选题修补之初的table:', answerTable);
             if (answerTable[qIndex].length === 0) {
                 console.log('进入初始化')
@@ -168,7 +199,7 @@ function answerFixes(testList, answerHistory) {
             }
 
         } else if (type === 'judge') { // 判断题
-            const options = quesDiv.querySelectorAll('span.num_option_dx');
+            const options = quesDiv.querySelectorAll('span.num_option, span.num_option_dx');
             if (answerTable[qIndex].length === 0) {
                 answerTable[qIndex] = Array(options.length).fill(-1);
             }
@@ -192,7 +223,7 @@ function answerFixes(testList, answerHistory) {
                 }
             }
         } else { // 单选题
-            const options = quesDiv.querySelectorAll('span.num_option_dx');
+            const options = quesDiv.querySelectorAll('span.num_option, span.num_option_dx');
             if (answerTable[qIndex].length === 0) {
                 answerTable[qIndex] = Array(options.length).fill(-1);
             }
