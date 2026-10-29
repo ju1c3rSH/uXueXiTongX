@@ -5,6 +5,33 @@ import logging
 import sys
 from pathlib import Path
 
+#: 内置的路径组默认值 —— 与 ``resources/toml/default_config.toml`` 的
+#: ``[path_groups.*]`` 段保持一致。
+#:
+#: 为什么需要这份副本：``get_path_config`` 依赖 ``global_config`` 才能取到路径，
+#: 而 ``global_config`` 的加载又依赖 ``static_path()`` / ``writable_path()``。
+#: 一旦用户的 ``data/config.toml`` 损坏（整段被删/ 被覆盖），
+#: 就没有可回退的路径定义 ——``get(name, [])`` 会退化成项目根目录，
+#: 拿着目录去 ``open()`` 报 ``PermissionError: '项目根路径'``，极难定位。
+#: 保留这份常量作为最后防线，同时让配置与代码的路径定义保持单一来源。
+DEFAULT_CONFIG_SEGMENTS: dict[str, dict[str, list[str]]] = {
+    "writable": {
+        "original_questions": ["data", "temp", "html", "question.html"],
+        "obf_font": ["data", "temp", "ttf", "obf_font.ttf"],
+        "obf_mapping": ["data", "temp", "json", "obf_mapping.json"],
+        "questions": ["data", "temp", "json", "questions.json"],
+        "decoded": ["data", "temp", "json", "questions_decoded.json"],
+        "qa_pairs": ["data", "temp", "json", "q&a_pairs.json"],
+        "answers": ["data", "temp", "json", "final_answers.json"],
+        "question_images": ["data", "temp", "images"],
+    },
+    "static": {
+        "js_script": ["src", "main_script", "script.js"],
+        "app_icon": ["src", "resources", "ico", "the_icon.ico"],
+        "std_font": ["src", "resources", "ttf", "simsun.ttf"],
+    },
+}
+
 
 def static_path(*relative_path: str) -> Path:
     """开发/打包双环境的静态路径适配"""

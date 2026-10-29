@@ -18,7 +18,7 @@ from selenium.webdriver.chrome.options import Options as ChromeOptions
 from selenium.webdriver.edge.options import Options as EdgeOptions
 from selenium.webdriver.firefox.options import Options as FirefoxOptions
 
-from .auto_answer import answer_questions
+from .auto_answer import run_pipeline
 from .config import ConfigProvider
 from .utils import get_path_config, global_config, save_config
 
@@ -62,27 +62,51 @@ class CourseHandler:
         self._monitor_active: bool = False
         self._monitor_generation: int = 0
         self._answer_lock: asyncio.Lock = asyncio.Lock()
+        # 保护 driver_quit：关闭流程中工作线程与主线程兜底可能并发调用
+        self._driver_quit_lock: threading.Lock = threading.Lock()
         self._on_error: Callable[[str], None] | None = on_error
 
     async def _messenger(self, websocket: websockets.ServerConnection) -> None:
         """WebSocket 消息处理器"""
         self._ws_client_count += 1
-        que_path: Path = get_path_config(False, "original_questions")
         ans_path: Path = get_path_config(False, "answers")
         try:
             async for msg in websocket:
                 try:
-                    await self._handle_message(msg, websocket, que_path, ans_path)
+                    await self._handle_message(msg, websocket, ans_path)
                 except Exception:
                     logging.exception("处理 WS 消息失败，连接保持")
         finally:
             self._ws_client_count -= 1
 
+    async def _run_answer_pipeline(self, payload: str, ans_path: Path) -> str:
+        """在锁内完成「写载荷 → 跑管线 → 读答案」，返回最终答案 JSON
+
+        整段必须持锁：多个标签页/章节可能几乎同时发来quizData，
+        若写载荷在锁外，被后一个请求覆盖后前一个请求就会读到别人的题目，
+        导致答案交叉污染。
+
+        另：管线执行前先把答案文件清空为 []，否则管线异常时会把上一次
+        运行的答案当成本轮结果回传。
+        """
+        async with self._answer_lock:
+            que_path: Path = get_path_config(False, "original_questions")
+            try:
+                async with aiofiles.open(que_path, "w", encoding="utf-8") as f:
+                    await f.write(payload)
+                async with aiofiles.open(ans_path, "w", encoding="utf-8") as f:
+                    await f.write("[]")
+                await run_pipeline()
+                async with aiofiles.open(ans_path, encoding="utf-8") as f:
+                    return await f.read()
+            except Exception:
+                logging.exception("答题管线执行失败，回传空答案以放弃本次填答")
+                return "[]"
+
     async def _handle_message(
         self,
         msg: str | bytes,
         websocket: websockets.ServerConnection,
-        que_path: Path,
         ans_path: Path,
     ) -> None:
         """处理单条消息（异常由调用方兜底，避免杀死整个连接）"""
@@ -91,53 +115,46 @@ class CourseHandler:
         except json.JSONDecodeError:
             logging.warning("收到非JSON消息，已忽略")
             return
-        if data.get("type") == "testDocHtml":
-            html_str: str = data.get("html", "")
-            logging.info("收到问题HTML, 长度: %d", len(html_str))
-            async with self._answer_lock:
-                async with aiofiles.open(que_path, "w", encoding="utf-8") as f:
-                    await f.write(html_str)
-                logging.info("HTML已保存到 %s", que_path)
-                # 答题管线为同步重活，放入线程池执行，避免阻塞事件循环导致 keepalive 超时断连
-                await asyncio.to_thread(answer_questions)
-                async with aiofiles.open(ans_path, encoding="utf-8") as f:
-                    ans_json = await f.read()
+
+        msg_type: str = data.get("type", "")
+
+        if msg_type in ("testDocHtml", "quizData"):
+            if msg_type == "testDocHtml":
+                payload: str = data.get("html", "")
+                logging.info("收到问题HTML, 长度: %d", len(payload))
+            else:
+                font_base64: str = data.get("fontBase64", "")
+                ttf = get_path_config(False, "obf_font")
+                try:
+                    if font_base64:
+                        ttf.write_bytes(base64.b64decode(font_base64))
+                except Exception as e:
+                    logging.warning("字体预存失败(管线将自行降级): %s", e)
+                payload = json.dumps({
+                    "fontBase64": font_base64,
+                    "questions": data.get("questions", []),
+                    "images": data.get("images", []),
+                }, ensure_ascii=False)
+                logging.info(
+                    "收到 quizData, %d 题, %d 图片",
+                    len(data.get("questions", [])),
+                    len(data.get("images", [])),
+                )
+
+            ans_json: str = await self._run_answer_pipeline(payload, ans_path)
             await websocket.send(ans_json)
 
-        elif data.get("type") == "quizData":
-            font_base64: str = data.get("fontBase64", "")
-            ttf = get_path_config(False, "obf_font")
-            try:
-                ttf.write_bytes(base64.b64decode(font_base64)) if font_base64 else None
-            except Exception as e:
-                logging.warning("字体保存失败(将按无字体流程降级): %s", e)
-
-            quiz_data: dict = {
-                "fontBase64": font_base64,
-                "questions": data.get("questions", []),
-                "images": data.get("images", []),
-            }
-            async with self._answer_lock:
-                async with aiofiles.open(que_path, "w", encoding="utf-8") as f:
-                    await f.write(json.dumps(quiz_data, ensure_ascii=False))
-                logging.info("quizData已保存, %d 题, %d 图片",
-                             len(quiz_data["questions"]), len(quiz_data["images"]))
-                await asyncio.to_thread(answer_questions)
-                async with aiofiles.open(ans_path, encoding="utf-8") as f:
-                    ans_json = await f.read()
-            await websocket.send(ans_json)
-
-        elif data.get("type") == "configSync":
-            payload: dict = data.get("payload", {})
+        elif msg_type == "configSync":
+            payload_dict: dict = data.get("payload", {})
             ac: dict = global_config.setdefault("auto_course", {})
-            if payload.get("historyUrl"):
-                ac["history_url"] = payload["historyUrl"]
-            if payload.get("currentUrl"):
-                ac["current_url"] = payload["currentUrl"]
+            if payload_dict.get("historyUrl"):
+                ac["history_url"] = payload_dict["historyUrl"]
+            if payload_dict.get("currentUrl"):
+                ac["current_url"] = payload_dict["currentUrl"]
             save_config()
-            logging.info("\u914d\u7f6e\u5df2\u81ea\u52a8\u66f4\u65b0: %s", payload)
+            logging.info("配置已自动更新: %s", payload_dict)
         else:
-            logging.info("收到\u975eHTML\u6d88\u606f: %s", data)
+            logging.info("收到未处理消息类型 %s: %s", msg_type, str(data)[:200])
 
     def _launch_websocket(self):
         """启动 WebSocket 服务器"""
@@ -261,6 +278,9 @@ class CourseHandler:
                     fast_count += 1
 
                 if fast_mode and fast_count >= 3:
+                    if self._driver is None:
+                        # 驱动已退出（程序关闭中），无需继续探测
+                        break
                     try:
                         alive = self._driver.execute_script(
                             "return !!window._uxAlive"
@@ -299,12 +319,37 @@ class CourseHandler:
         thread.start()
         logging.info("[uX] 存活监控已启动 (generation=%d)", gen)
 
+    def _switch_to_last_window(self, *, raise_on_error: bool = False) -> bool:
+        """切换到最后一个标签页；无可用窗口时返回 False
+
+        :param raise_on_error: 区分「主动退出」与「异常断连」。
+            浏览器崩溃时 window_handles 抛 WebDriverException——若在此吞掉，
+            调用方（如 pretend_active）就无法感知断连，on_error 也就不会触发。
+            故需要上报断连的调用方应传 True，让异常继续向上抛。
+            driver_quit 场景传 False，保持原有的静默容错。
+        """
+        if self._driver is None:
+            return False
+        try:
+            handles = self._driver.window_handles
+            if not handles:
+                logging.warning("当前无可用标签页")
+                return False
+            self._driver.switch_to.window(handles[-1])
+            return True
+        except WebDriverException as e:
+            logging.warning("切换到最新标签页失败: %s", e)
+            if raise_on_error:
+                raise
+            return False
+
     def _inject_script(self) -> None:
         """重新注入 JS 脚本"""
+        if not self._switch_to_last_window(raise_on_error=True):
+            logging.error("[uX] 无可用标签页，跳过脚本注入")
+            return
         try:
             self._script_code = self._init_script()
-            handles = self._driver.window_handles
-            self._driver.switch_to.window(handles[-1])
             self._driver.execute_script(self._script_code)
             logging.info("[uX] JS 脚本重新注入成功")
         except Exception as e:
@@ -333,24 +378,44 @@ class CourseHandler:
         logging.info("%s about:blank 加载完成（%.1f 秒）", browser, time.time() - t_driver)
 
         self._settings.browser = browser
-        global_config["auto_course"]["browser"] = browser
+        # 用 setdefault 而非裸下标：配置结构异常时裸下标会抛 KeyError，
+        # 连带中断 verify_browser，让整个启动流程失败
+        global_config.setdefault("auto_course", {})["browser"] = browser
         save_config()
+
+    def _safe_get(self, url: str, label: str) -> bool:
+        """访问页面，空URL 直接拒绝
+
+        driver.get("") 在 EdgeDriver/ChromeDriver 上会触发原生崩溃
+        （GetHandleVerifier 堆栈，invalid argument），而非抛 Python 异常。
+        配置缺失时必须先拦下来，否则浏览器直接挂掉。
+        """
+        target: str = (url or "").strip()
+        if not target:
+            logging.warning("%s URL 为空，已跳过访问（请在设置页填写）", label)
+            return False
+        if not target.lower().startswith(("http://", "https://", "about:", "file:", "data:")):
+            logging.warning("%s URL 格式可疑（缺少协议头）: %r，已跳过访问", label, target)
+            return False
+        self._driver.get(target)
+        logging.info("已打开%s: %s", label, target)
+        return True
 
     def _open_website(self) -> None:
         try:
-            self._driver.get(self._settings.url["home"])
-            logging.info("已打开主页面: %s", self._settings.url["home"])
+            if not self._safe_get(self._settings.url["home"], "主页面"):
+                logging.error("主页面 URL 无效, 已在空白页停留, 请到「设置」页填写 URL")
+                return
             if self._settings.restore_cookies and self._settings.user_cookies.strip() != "":
                 self._inject_cookies()
                 time.sleep(0.5)
-                if len(self._settings.url["history"]) > 0:
-                    self._driver.get(self._settings.url["history"])
-                    logging.info("已打开历史页面: %s", self._settings.url["history"])
+                if len(self._settings.url["history"].strip()) > 0:
+                    self._safe_get(self._settings.url["history"], "历史页面")
                 else:
                     logging.warning("历史页面 URL 为空, 无法打开历史页面")
             else:
                 logging.info("历史为空或记忆功能未开启, 进入默认登录界面")
-                self._driver.get(self._settings.url["login"])
+                self._safe_get(self._settings.url["login"], "登录页面")
         except WebDriverException as e:
             logging.error("访问页面失败: %s, 请检查网络连接并重启应用", e)
 
@@ -389,14 +454,19 @@ class CourseHandler:
         if self._driver is None:
             logging.error("浏览器驱动未启动，无法注入脚本")
             return False
+        if not self._switch_to_last_window():
+            logging.error("无可用标签页，无法注入脚本")
+            return False
         self.refresh_settings()
         self._script_code = self._init_script()
         self._launch_ws_server()
 
-        handles = self._driver.window_handles
-        self._driver.switch_to.window(handles[-1])
         time.sleep(2)
-        self._driver.execute_script(self._script_code)
+        try:
+            self._driver.execute_script(self._script_code)
+        except WebDriverException as e:
+            logging.error("脚本注入失败: %s", e)
+            return False
         logging.info("js脚本注入成功")
 
         self._start_script_monitor()
@@ -412,8 +482,11 @@ class CourseHandler:
                 while True:
                     if self._driver is None:
                         break
-                    handles = self._driver.window_handles
-                    self._driver.switch_to.window(handles[-1])
+                    # 断连时让异常上抛，由下方 except 统一触发 on_error；
+                    # 仅「无标签页」这类正常情况才静默退出
+                    if not self._switch_to_last_window(raise_on_error=True):
+                        logging.info("无可用标签页，鼠标模拟线程退出")
+                        break
                     scroll_value = secrets.randbelow(101) - 50
                     self._driver.execute_script(
                         "window.scrollBy(0, arguments[0]);",
@@ -452,16 +525,29 @@ class CourseHandler:
         logging.info("===== 浏览器重启完成 =====")
 
     def driver_quit(self) -> None:
-        """关闭浏览器驱动"""
-        if self._driver is not None:
+        """关闭浏览器驱动（线程安全、可重入调用）
+
+        关闭流程中本方法可能被两个线程同时触发：工作线程经信号执行一次，
+        主线程在预算耗尽后还会同步兜底一次。原先无保护，存在 check-then-act
+        竞态——两线程都通过 `if self._driver is not None`，后到者在
+        `driver, self._driver = self._driver, None` 处取到 None，
+        `driver.quit()` 抛 AttributeError（而 except 只捕获 WebDriverException），
+        异常还会打断 cookie 落盘。故用锁 + 二次判空保证只执行一次。
+        """
+        with self._driver_quit_lock:
+            if self._driver is None:
+                logging.info("浏览器驱动未启动或已关闭")
+                return
             try:
-                handles = self._driver.window_handles
-                self._driver.switch_to.window(handles[-1])
-                if self._settings.restore_cookies:
-                    global_config["auto_course"]["user_cookies"] = self._cookies_to_str(
+                if self._switch_to_last_window() and self._settings.restore_cookies:
+                    # 用 setdefault 而非裸下标：配置结构异常（如
+                    # auto_course 段缺失）时裸下标会抛 KeyError，
+                    # 在 finally 之前中断，导致 cookie 根本落不了盘
+                    ac: dict = global_config.setdefault("auto_course", {})
+                    ac["user_cookies"] = self._cookies_to_str(
                         self._driver.get_cookies()
                     )
-                    global_config["auto_course"]["history_url"] = self._driver.current_url
+                    ac["history_url"] = self._driver.current_url
                     logging.info("已保存最新的 cookies 和 history_url 至配置文件")
                     save_config()
 
@@ -474,6 +560,6 @@ class CourseHandler:
                     driver.quit()
                 except WebDriverException as e:
                     logging.warning("驱动 quit() 异常(已忽略): %s", e)
+                except AttributeError:
+                    logging.warning("驱动引用已失效, 跳过 quit()")
                 logging.info("浏览器驱动已关闭")
-        else:
-            logging.info("浏览器驱动未启动")

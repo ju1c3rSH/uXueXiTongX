@@ -20,7 +20,15 @@ from ._web_search import search_for_questions
 
 
 def get_openai_client(config: dict[str, str]) -> tuple[OpenAI, str]:
-    """获取OpenAI客户端和模型设置"""
+    """获取OpenAI客户端和模型设置
+
+    ``max_retries=0`` 是刻意设置：openai SDK 默认会自己重试 2 次，
+    而本模块外层已有业务级重试（``QuizConfig.retry_count``）。
+    两者叠加会放大成 ``retry_count × 3`` 次请求 —— 每次都可能跑满
+    ``api_timeout``，导致一批题目卡住数分钟，且日志里
+    「服务端已返回 200 OK，客户端却判定超时并重试」的诡异现象频现。
+    重试职责应只在一层，故关掉 SDK 内层重试。
+    """
     api_key: str = config.get("api_key", "")
     base_url: str = config.get("base_url", "")
     model: str = config.get("model", "")
@@ -28,6 +36,7 @@ def get_openai_client(config: dict[str, str]) -> tuple[OpenAI, str]:
     client: OpenAI = OpenAI(
         base_url=base_url,
         api_key=api_key,
+        max_retries=0,
     )
     return client, model
 
@@ -60,12 +69,17 @@ def chat_with_openai(
         timeout=quiz_cfg.api_timeout,
         response_format={"type": "json_object"},
     )
+    # 无论是否开启 thinking 都要给 max_tokens 上限：
+    # 不设上限时，reasoning_effort="high" 会让模型生成极长思维链，
+    # 响应时间成倍增长并最终触发 api_timeout。
+    kwargs["max_tokens"] = ai_cfg.max_tokens
     if ai_cfg.enable_thinking:
+        # 部分推理模型不接受 temperature，与 max_tokens 同时下发会报错，
+        # 故 thinking 分支只设 max_tokens。
         kwargs["reasoning_effort"] = "high"
         kwargs["extra_body"] = {"thinking": {"type": "enabled"}}
     else:
         kwargs["temperature"] = ai_cfg.temperature
-        kwargs["max_tokens"] = ai_cfg.max_tokens
 
     completion = client.chat.completions.create(**kwargs)
     logging.info("Input Messages: %s", messages)
@@ -110,19 +124,37 @@ def answer_questions_batch(
         ]
 
     for i in range(quiz_cfg.retry_count):
-        logging.info("第 %d 次请求中...", i + 1)
+        logging.info(
+            "第 %d/%d 次请求中（%d 题, 超时 %ds, thinking=%s）",
+            i + 1, quiz_cfg.retry_count, len(questions),
+            quiz_cfg.api_timeout, ai_cfg.enable_thinking,
+        )
+        started: float = time.monotonic()
         try:
             response = chat_with_openai(messages, ai_cfg=ai_cfg, quiz_cfg=quiz_cfg)
             data = json.loads(response)
             if not isinstance(data.get("answers"), list):
                 raise ValueError("响应缺少 answers 数组")
-            logging.info("批量请求成功")
+            logging.info("批量请求成功（耗时 %.1f 秒）", time.monotonic() - started)
             return response
         except (ConnectionError, OpenAIError, TimeoutError,
                 json.JSONDecodeError, ValueError) as e:
-            logging.warning("第 %d 次请求失败: %s", i + 1, e)
+            # 打印耗时与错误类型：超时、鉴权、格式错误的表现完全不同，
+            # 只打一句「请求失败」无法定位（曾出现服务端已返回 200 OK
+            # 但客户端反复重试的情况）
+            logging.warning(
+                "第 %d/%d 次请求失败（耗时 %.1f 秒, %s）: %s",
+                i + 1, quiz_cfg.retry_count, time.monotonic() - started,
+                type(e).__name__, str(e)[:200],
+            )
 
-    logging.error("多次请求失败, 使用默认答案A")
+    # 重试耗尽时也不要静默填「全A」——用户看到的会是「AI 答了但全错」。
+    # 明确告知降级原因，便于判断该调超时/ 关thinking / 换模型。
+    logging.error(
+        "本批 %d 题在 %d 次尝试后仍失败，回退为默认答案A（可在高级页调大"
+        "「API Timeout」或关闭「Enable Thinking」后重试）",
+        len(questions), quiz_cfg.retry_count,
+    )
     defaults = [
         {"question_id": str(q.get("题号", idx + 1)), "answer": "A"}
         for idx, q in enumerate(questions)

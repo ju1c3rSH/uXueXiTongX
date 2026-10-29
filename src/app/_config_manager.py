@@ -11,7 +11,12 @@ class Configuration:
     """全局配置读写类"""
 
     def test_api_connection(self) -> tuple[bool, str]:
-        """测试 OpenAI 兼容接口连通性，返回 (ok, message)"""
+        """测试 OpenAI 兼容接口连通性，返回 (ok, message)
+
+        刻意带上 ``response_format`` 与 ``max_retries=0`` —— 与真实答题
+        请求保持一致：某些模型不带该参数时能返回 200，却会在 JSON Mode
+        下失败，造成「连接测试通过但答题一直失败」的假阴性。
+        """
         cfg: dict = global_config.get("openai", {})
         api_key: str = cfg.get("api_key", "")
         base_url: str = cfg.get("base_url", "")
@@ -21,11 +26,14 @@ class Configuration:
         if not base_url:
             return False, "Base URL is empty"
         try:
-            client = OpenAI(base_url=base_url, api_key=api_key, timeout=15)
+            client = OpenAI(
+                base_url=base_url, api_key=api_key, timeout=15, max_retries=0
+            )
             client.chat.completions.create(
                 model=model,
                 messages=[{"role": "user", "content": "Say OK"}],
-                max_tokens=5,
+                max_tokens=16,
+                response_format={"type": "json_object"},
             )
             return True, f"OK ({model})"
         except Exception as e:
