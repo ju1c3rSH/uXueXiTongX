@@ -114,9 +114,13 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    # PyInstaller 6 的 one-folder 标准写法：二进制/数据交给 COLLECT 放进 _internal/，
+    # EXE 只保留引导器与入口脚本。
+    # 若在此处传入 a.binaries / a.datas，PyInstaller 会把它们追加成 PKG 归档嵌入 EXE
+    # （即 onefile 行为），导致：每次启动都要把 ~165MB 解压到 %TEMP%，
+    # 同时 COLLECT 又在外层复制一份 _internal/ —— 磁盘翻倍且启动变慢。
+    exclude_binaries=True,
     name="uXueXiTongX",
     debug=False,
     bootloader_ignore_signals=False,
