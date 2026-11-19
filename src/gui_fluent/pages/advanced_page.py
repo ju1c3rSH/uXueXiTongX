@@ -13,6 +13,13 @@ from app.utils import global_config, save_config, init_config, static_path, writ
 from ..i18n import tr
 
 
+#: 深度思考开关已迁至 API 页；本页用静态文案避免跨页状态不一致
+_THINKING_NOTE = (
+    "Note: When Thinking is enabled (set on the API page), "
+    "temperature and max_tokens are IGNORED by the model."
+)
+
+
 class AdvancedPage(ScrollArea):
     def __init__(self, backend: TaskManager, parent=None):
         super().__init__(parent)
@@ -35,7 +42,6 @@ class AdvancedPage(ScrollArea):
         self.desc.setStyleSheet("color: #888; font-size: 13px;")
         layout.addWidget(self.desc)
 
-        # --- Quiz ---
         self.lbl_quiz = QLabel(tr("Quiz"))
         self.lbl_quiz.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 12px;")
         layout.addWidget(self.lbl_quiz)
@@ -45,7 +51,6 @@ class AdvancedPage(ScrollArea):
         self._retry = self._spin_row(layout, tr("Retry Count"), q_cfg.get("retry_count", 3), 0, 10)
         self._timeout = self._spin_row(layout, tr("API Timeout (s)"), q_cfg.get("api_timeout", 40), 10, 300)
 
-        # --- Behavior ---
         self.behavior_group = SettingCardGroup(tr("Behavior"), view)
         layout.addWidget(self.behavior_group)
 
@@ -78,7 +83,6 @@ class AdvancedPage(ScrollArea):
         self._retry_card.hBoxLayout.addWidget(self._retry_max, 0, Qt.AlignRight)
         self.behavior_group.addSettingCard(self._retry_card)
 
-        # --- AI ---
         self.lbl_ai = QLabel(tr("AI"))
         self.lbl_ai.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 12px;")
         layout.addWidget(self.lbl_ai)
@@ -87,23 +91,37 @@ class AdvancedPage(ScrollArea):
         self._temp = self._spin_row(layout, tr("Temperature (x100)"), int(float(oa.get("temperature", 0.7)) * 100), 0, 200)
         self._max_tok = self._spin_row(layout, tr("Max Tokens"), oa.get("max_tokens", 4096), 256, 65536)
 
-        self.sw_thinking = SwitchSettingCard(
-            FIF.ROBOT, tr("Enable Thinking"),
-            tr("When enabled, temperature and max_tokens use model defaults (recommended)")
-        )
-        self.sw_thinking.setChecked(oa.get("enable_thinking", True))
-        self.sw_thinking.checkedChanged.connect(self._on_thinking_toggled)
-        self.sw_thinking.checkedChanged.connect(self._auto_save)
-        layout.addWidget(self.sw_thinking)
-
-        self._thinking_note = QLabel(
-            tr("Note: When Thinking is ON, temperature and max_tokens are IGNORED by the model.")
-        )
+        self._thinking_note = QLabel(tr(_THINKING_NOTE))
         self._thinking_note.setStyleSheet("color: #999; font-size: 11px; margin-bottom: 8px;")
         layout.addWidget(self._thinking_note)
-        self._update_thinking_ui(oa.get("enable_thinking", True))
 
-        # --- Network ---
+        self.lbl_search = QLabel(tr("Search Context"))
+        self.lbl_search.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 12px;")
+        layout.addWidget(self.lbl_search)
+
+        self._search_desc = QLabel(
+            tr("Web search results are cleaned and compressed to save tokens.")
+        )
+        self._search_desc.setStyleSheet("color: #888; font-size: 12px;")
+        layout.addWidget(self._search_desc)
+
+        ac = global_config.get("auto_course", {})
+        self._search_body = self._spin_row(
+            layout, tr("Body Limit (chars)"),
+            ac.get("search_body_max_chars", 200), 50, 2000,
+        )
+        self._search_total = self._spin_row(
+            layout, tr("Context Limit (chars)"),
+            ac.get("search_context_max_chars", 2000), 200, 20000,
+        )
+        self._search_items = self._spin_row(
+            layout, tr("Max Items"), ac.get("search_max_items", 10), 1, 50,
+        )
+        self._search_thresh = self._spin_row(
+            layout, tr("Dedup Threshold (x100)"),
+            int(float(ac.get("search_dedup_threshold", 0.8)) * 100), 50, 100,
+        )
+
         self.lbl_network = QLabel(tr("Network"))
         self.lbl_network.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 12px;")
         layout.addWidget(self.lbl_network)
@@ -127,16 +145,17 @@ class AdvancedPage(ScrollArea):
         self._domains.setFont(QFont("Microsoft YaHei", 9))
         layout.addWidget(self._domains)
 
-        # --- 自动保存信号 ---
         for w in [self._batch, self._retry, self._timeout, self._poll, self._retry_max]:
             w.valueChanged.connect(self._auto_save)
         self._temp.valueChanged.connect(self._auto_save)
         self._max_tok.valueChanged.connect(self._auto_save)
+        for w in (self._search_body, self._search_total,
+                  self._search_items, self._search_thresh):
+            w.valueChanged.connect(self._auto_save)
         # 文本框用 editingFinished（失焦/回车）触发，避免只改这两项就关程序时丢失修改
         self._proxy.editingFinished.connect(self._auto_save)
         self._domains.editingFinished.connect(self._auto_save)
 
-        # --- 恢复默认 ---
         layout.addSpacing(20)
         self.reset_btn = QPushButton(tr("Reset to Defaults"))
         self.reset_btn.setStyleSheet("""
@@ -152,14 +171,6 @@ class AdvancedPage(ScrollArea):
         layout.addStretch()
         self.setWidget(view)
         self.setWidgetResizable(True)
-
-    def _on_thinking_toggled(self, enabled: bool):
-        self._update_thinking_ui(enabled)
-
-    def _update_thinking_ui(self, enabled: bool):
-        self._temp.setEnabled(not enabled)
-        self._max_tok.setEnabled(not enabled)
-        self._thinking_note.setVisible(enabled)
 
     def _spin_row(self, layout, label, value, lo, hi):
         lbl = QLabel(label)
@@ -185,11 +196,17 @@ class AdvancedPage(ScrollArea):
         ac["poll_interval_ms"] = self._poll.value()
         ac["poll_max_retry"] = self._retry_max.value()
         ac["continue_after_completion"] = self.sw_continue.isChecked()
+        # 搜索上下文清洗参数：控制进提示词的资料体量与去重严格程度
+        ac["search_body_max_chars"] = self._search_body.value()
+        ac["search_context_max_chars"] = self._search_total.value()
+        ac["search_max_items"] = self._search_items.value()
+        ac["search_dedup_threshold"] = self._search_thresh.value() / 100.0
 
         oa = global_config.setdefault("openai", {})
         oa["temperature"] = self._temp.value() / 100.0
         oa["max_tokens"] = self._max_tok.value()
-        oa["enable_thinking"] = self.sw_thinking.isChecked()
+        # enable_thinking / thinking_effort 由 API 页负责，
+        # 此处不写回，避免两页互相覆盖对方的设置
 
         nw = global_config.setdefault("network", {})
         nw["proxy"] = self._proxy.text()
@@ -210,8 +227,7 @@ class AdvancedPage(ScrollArea):
 
         init_config()
         InfoBar.success(tr("Reset"), tr("Settings restored to defaults"), parent=self)
-        # 彻底销毁旧控件树再重建：setParent(None) 只会解除父子关系，
-        # 旧控件仍然存活（内存泄漏），且继续持有指向本页的信号连接
+        # setParent(None) 只解除父子关系，旧控件仍存活并持有信号连接，必须彻底销毁
         old = self.viewport().findChild(QWidget)
         if old is not None:
             old.setParent(None)
@@ -230,12 +246,12 @@ class AdvancedPage(ScrollArea):
         for lbl, key in getattr(self, "_spin_labels", []):
             lbl.setText(tr(key))
         self.lbl_ai.setText(tr("AI"))
+        self.lbl_search.setText(tr("Search Context"))
+        self._search_desc.setText(
+            tr("Web search results are cleaned and compressed to save tokens.")
+        )
         self.lbl_network.setText(tr("Network"))
         self.lbl_proxy.setText(tr("HTTP Proxy"))
         self.lbl_domains.setText(tr("Fallback Domains (comma-separated)"))
-        self.sw_thinking.setTitle(tr("Enable Thinking"))
-        self.sw_thinking.setContent(tr("When enabled, temperature and max_tokens use model defaults (recommended)"))
-        self._thinking_note.setText(
-            tr("Note: When Thinking is ON, temperature and max_tokens are IGNORED by the model.")
-        )
+        self._thinking_note.setText(tr(_THINKING_NOTE))
         self.reset_btn.setText(tr("Reset to Defaults"))
