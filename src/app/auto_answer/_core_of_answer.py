@@ -1,4 +1,4 @@
-"""答题逻辑核心, 调用OpenAI接口获取答案"""
+"""答题逻辑"""
 
 import json
 import logging
@@ -6,49 +6,26 @@ import time
 from pathlib import Path
 from typing import Any
 
-from openai import OpenAI, OpenAIError
-from openai.types.chat import ChatCompletionMessageParam
-
 from ..config import AIConfig, ConfigProvider, QuizConfig
 from ..utils import global_config
-from ._prompt_builder import (
-    build_system_prompt,
-    build_user_prompt,
-    build_vision_messages,
+from ._llm import (
+    LLMError,
+    Message,
+    StreamLogger,
+    build_provider,
+    parse_json_payload,
 )
-from ._web_search import search_for_questions
+from ._prompt_builder import build_messages
+from ._web_search import build_cleaner_config, search_for_questions
 
 
-def get_openai_client(config: dict[str, str]) -> tuple[OpenAI, str]:
-    """获取OpenAI客户端和模型设置
-
-    ``max_retries=0`` 是刻意设置：openai SDK 默认会自己重试 2 次，
-    而本模块外层已有业务级重试（``QuizConfig.retry_count``）。
-    两者叠加会放大成 ``retry_count × 3`` 次请求 —— 每次都可能跑满
-    ``api_timeout``，导致一批题目卡住数分钟，且日志里
-    「服务端已返回 200 OK，客户端却判定超时并重试」的诡异现象频现。
-    重试职责应只在一层，故关掉 SDK 内层重试。
-    """
-    api_key: str = config.get("api_key", "")
-    base_url: str = config.get("base_url", "")
-    model: str = config.get("model", "")
-
-    client: OpenAI = OpenAI(
-        base_url=base_url,
-        api_key=api_key,
-        max_retries=0,
-    )
-    return client, model
-
-
-def chat_with_openai(
-    messages: list[ChatCompletionMessageParam],
-    model: str | None = None,
+def chat_with_llm(
+    messages: list[Message],
     ai_cfg: AIConfig | None = None,
     quiz_cfg: QuizConfig | None = None,
+    on_chunk=None,
 ) -> str:
-    """OpenAI交互接口
-
+    """
     若 ai_cfg / quiz_cfg 不传入，自动从 global_config 最新值构造（热更新）。
     若外层调用方已传入，以此处参数为准。
     """
@@ -57,39 +34,9 @@ def chat_with_openai(
     if quiz_cfg is None:
         quiz_cfg = ConfigProvider.get_quiz()
 
-    client: OpenAI
-    default_model: str
-    client, default_model = get_openai_client(global_config.get("openai", {}))
-    if model is None:
-        model = default_model
-
-    kwargs: dict[str, Any] = dict(
-        model=model,
-        messages=messages,
-        timeout=quiz_cfg.api_timeout,
-        response_format={"type": "json_object"},
-    )
-    # 无论是否开启 thinking 都要给 max_tokens 上限：
-    # 不设上限时，reasoning_effort="high" 会让模型生成极长思维链，
-    # 响应时间成倍增长并最终触发 api_timeout。
-    kwargs["max_tokens"] = ai_cfg.max_tokens
-    if ai_cfg.enable_thinking:
-        # 部分推理模型不接受 temperature，与 max_tokens 同时下发会报错，
-        # 故 thinking 分支只设 max_tokens。
-        kwargs["reasoning_effort"] = "high"
-        kwargs["extra_body"] = {"thinking": {"type": "enabled"}}
-    else:
-        kwargs["temperature"] = ai_cfg.temperature
-
-    completion = client.chat.completions.create(**kwargs)
-    logging.info("Input Messages: %s", messages)
-    reasoning = getattr(completion.choices[0].message, "reasoning_content", None)
-    if reasoning:
-        logging.info("Reasoning Content: %s", reasoning)
-    content = completion.choices[0].message.content
-    if not content:
-        raise ValueError("AI returned empty content")
-    return content
+    provider = build_provider(ai_cfg, timeout=quiz_cfg.api_timeout)
+    result = provider.complete(messages, on_chunk=on_chunk)
+    return result.content
 
 
 def answer_questions_batch(
@@ -108,51 +55,55 @@ def answer_questions_batch(
     course_config = global_config.get("auto_course", {})
     if course_config.get("enable_search", True):
         max_results: int = course_config.get("search_max_results", 3)
-        search_context = search_for_questions(questions, max_results)
+        search_context = search_for_questions(
+            questions, max_results, build_cleaner_config(course_config)
+        )
 
-    system_prompt: str = build_system_prompt(search_context)
-
-    openai_config = global_config.get("openai", {})
-    if openai_config.get("enable_vision", False) and bool(image_refs):
-        messages = build_vision_messages(questions, image_refs, search_context)
-    else:
-        # 统一走 build_user_prompt（含真实题号/题型），避免两份 prompt 构造逻辑漂移
-        prompt: str = build_user_prompt(questions, image_refs or [])
-        messages: list[ChatCompletionMessageParam] = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt},
-        ]
+    messages = build_messages(
+        questions,
+        image_refs or [],
+        search_context,
+        use_vision=ai_cfg.enable_vision and bool(image_refs),
+    )
 
     for i in range(quiz_cfg.retry_count):
         logging.info(
-            "第 %d/%d 次请求中（%d 题, 超时 %ds, thinking=%s）",
+            "第 %d/%d 次请求中（%d 题, 超时 %ds, 协议=%s, 思考=%s/%s, 流式=%s）",
             i + 1, quiz_cfg.retry_count, len(questions),
-            quiz_cfg.api_timeout, ai_cfg.enable_thinking,
+            quiz_cfg.api_timeout, ai_cfg.api_protocol.value,
+            ai_cfg.thinking_effort.value, ai_cfg.thinking_mode.value,
+            ai_cfg.stream_output,
         )
         started: float = time.monotonic()
+        # 流式增量量大，用节流打印器聚合成整行，避免刷爆控制台与日志
+        printer = StreamLogger() if ai_cfg.stream_output else None
         try:
-            response = chat_with_openai(messages, ai_cfg=ai_cfg, quiz_cfg=quiz_cfg)
-            data = json.loads(response)
+            response = chat_with_llm(
+                messages, ai_cfg=ai_cfg, quiz_cfg=quiz_cfg,
+                on_chunk=printer if printer else None,
+            )
+            data = parse_json_payload(response)
             if not isinstance(data.get("answers"), list):
                 raise ValueError("响应缺少 answers 数组")
             logging.info("批量请求成功（耗时 %.1f 秒）", time.monotonic() - started)
-            return response
-        except (ConnectionError, OpenAIError, TimeoutError,
+            return json.dumps(data, ensure_ascii=False)
+        except (ConnectionError, LLMError, TimeoutError,
                 json.JSONDecodeError, ValueError) as e:
-            # 打印耗时与错误类型：超时、鉴权、格式错误的表现完全不同，
-            # 只打一句「请求失败」无法定位（曾出现服务端已返回 200 OK
-            # 但客户端反复重试的情况）
+            # 打印耗时与错误类型，超时/鉴权/格式错误的排查线索完全不同
             logging.warning(
                 "第 %d/%d 次请求失败（耗时 %.1f 秒, %s）: %s",
                 i + 1, quiz_cfg.retry_count, time.monotonic() - started,
                 type(e).__name__, str(e)[:200],
             )
+        finally:
+            if printer is not None:
+                # 失败时也要把已收到的增量吐出来，否则排查线索就丢了
+                printer.flush()
 
-    # 重试耗尽时也不要静默填「全A」——用户看到的会是「AI 答了但全错」。
-    # 明确告知降级原因，便于判断该调超时/ 关thinking / 换模型。
+    # 重试耗尽时明确告知降级原因，不要静默填「全A」
     logging.error(
         "本批 %d 题在 %d 次尝试后仍失败，回退为默认答案A（可在高级页调大"
-        "「API Timeout」或关闭「Enable Thinking」后重试）",
+        "「API Timeout」，或在 API 页调低「Thinking Effort」后重试）",
         len(questions), quiz_cfg.retry_count,
     )
     defaults = [

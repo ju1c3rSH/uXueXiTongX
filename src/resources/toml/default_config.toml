@@ -2,7 +2,6 @@
 author = "unraous"
 theme = "aoguchi"
 
-# API相关配置
 
 [openai]
 api_key = ""
@@ -12,8 +11,19 @@ enable_vision = false
 temperature = 0.7
 max_tokens = 4096
 enable_thinking = true
+# 接口协议: openai_chat(默认) | openai_responses | anthropic
+api_protocol = "openai_chat"
+# 推理档位: off | minimal | low | medium | high | xhigh | max
+thinking_effort = "high"
+# 思考方式(仅 Anthropic): off | auto(自适应) | budget(固定预算)
+thinking_mode = "auto"
+# 思考预算 token 数。0 = 自动(按档位与 max_tokens 推导); >0 = 手动指定(优先级高于档位)
+thinking_budget = 0
+# 是否以流式方式输出模型思考/回答(实时打印到控制台、日志与界面日志面板)
+stream_output = true
+# 流式响应的总时长上限(秒), 防止对端挂起导致工作线程被长期占用
+stream_max_seconds = 300
 
-# 刷课相关配置
 
 [auto_course]
 browser = ""
@@ -26,13 +36,18 @@ force_speed = false
 speed = 2.0
 enable_search = true
 search_max_results = 8
+# 搜索上下文清洗参数(降低进提示词的 token 消耗)
+search_body_max_chars = 200
+search_context_max_chars = 2000
+search_max_items = 10
+# 正文相似度超过该值视为重复(0~1), 越大越严格
+search_dedup_threshold = 0.8
 mute_video = true
 skip_non_video = false
 poll_interval_ms = 100
 poll_max_retry = 50
 continue_after_completion = false
 
-# 答题相关配置
 
 [quiz]
 mode = "ai"
@@ -40,13 +55,11 @@ batch_size = 10
 retry_count = 3
 api_timeout = 40
 
-# 网络相关配置
 
 [network]
 proxy = ""
 fallback_domains = ["mooc1.chaoxing.com", "mooc2.chaoxing.com", "mooc.chaoxing.com"]
 
-# 界面相关配置
 
 [ui]
 width = 900
@@ -55,7 +68,6 @@ minimize_to_tray = false
 fluent_mode = "auto"
 language = "en"
 
-# 颜色主题
 
 [theme]
 aoguchi = [
@@ -87,7 +99,6 @@ vira = [
   '#232946', '#353a58', '#2e304c', '#202038', '#181926',
 ]
 
-# 路径相关配置(value为列表，方便os.path.join)
 
 [path_groups.writable]
 original_questions = ["data", "temp", "html", "question.html"]

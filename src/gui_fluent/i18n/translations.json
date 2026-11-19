@@ -199,13 +199,129 @@
     "en": "Enable Thinking",
     "zh": "启用深度思考"
   },
-  "When enabled, temperature and max_tokens use model defaults (recommended)": {
-    "en": "When enabled, temperature and max_tokens use model defaults (recommended)",
-    "zh": "开启后 temperature 和 max_tokens 使用模型默认值（推荐）"
+  "Note: When Thinking is enabled (set on the API page), temperature and max_tokens are IGNORED by the model.": {
+    "en": "Note: When Thinking is enabled (set on the API page), temperature and max_tokens are IGNORED by the model.",
+    "zh": "注意：开启深度思考后（在 API 页设置），temperature 与 max_tokens 将被模型忽略。"
   },
-  "Note: When Thinking is ON, temperature and max_tokens are IGNORED by the model.": {
-    "en": "Note: When Thinking is ON, temperature and max_tokens are IGNORED by the model.",
-    "zh": "注意：开启深度思考后，temperature 和 max_tokens 将被模型忽略。"
+  "API Protocol": {
+    "en": "API Protocol",
+    "zh": "接口协议"
+  },
+  "OpenAI Chat Completions": {
+    "en": "OpenAI Chat Completions",
+    "zh": "OpenAI Chat 补全协议"
+  },
+  "OpenAI Responses": {
+    "en": "OpenAI Responses",
+    "zh": "OpenAI Responses 协议"
+  },
+  "Anthropic Messages": {
+    "en": "Anthropic Messages",
+    "zh": "Anthropic Messages 协议"
+  },
+  "Thinking": {
+    "en": "Thinking",
+    "zh": "深度思考"
+  },
+  "Thinking Effort": {
+    "en": "Thinking Effort",
+    "zh": "思考档位"
+  },
+  "Thinking Mode": {
+    "en": "Thinking Mode",
+    "zh": "思考方式"
+  },
+  "Thinking Budget": {
+    "en": "Thinking Budget",
+    "zh": "思考预算"
+  },
+  "Auto": {
+    "en": "Auto",
+    "zh": "自动"
+  },
+  "Stream Output": {
+    "en": "Stream Output",
+    "zh": "流式输出"
+  },
+  "Print the model's reasoning and answer to the console in real time": {
+    "en": "Print the model's reasoning and answer to the console in real time",
+    "zh": "实时将模型的思考过程与回答打印到控制台"
+  },
+  "Search Context": {
+    "en": "Search Context",
+    "zh": "搜索上下文"
+  },
+  "Web search results are cleaned and compressed to save tokens.": {
+    "en": "Web search results are cleaned and compressed to save tokens.",
+    "zh": "联网搜索结果会经过清洗与压缩，以降低 token 消耗。"
+  },
+  "Body Limit (chars)": {
+    "en": "Body Limit (chars)",
+    "zh": "单条正文上限（字符）"
+  },
+  "Context Limit (chars)": {
+    "en": "Context Limit (chars)",
+    "zh": "上下文总上限（字符）"
+  },
+  "Max Items": {
+    "en": "Max Items",
+    "zh": "最大条数"
+  },
+  "Dedup Threshold (x100)": {
+    "en": "Dedup Threshold (x100)",
+    "zh": "去重阈值（x100）"
+  },
+  "Off": {
+    "en": "Off",
+    "zh": "关闭"
+  },
+  "Minimal": {
+    "en": "Minimal",
+    "zh": "极低"
+  },
+  "Low": {
+    "en": "Low",
+    "zh": "低"
+  },
+  "Medium": {
+    "en": "Medium",
+    "zh": "中"
+  },
+  "High": {
+    "en": "High",
+    "zh": "高"
+  },
+  "Extra High": {
+    "en": "Extra High",
+    "zh": "极高"
+  },
+  "Maximum": {
+    "en": "Maximum",
+    "zh": "最高"
+  },
+  "Adaptive": {
+    "en": "Adaptive",
+    "zh": "自适应"
+  },
+  "Fixed Budget": {
+    "en": "Fixed Budget",
+    "zh": "固定预算"
+  },
+  "Hint: OpenAI protocol passes a manual budget as thinking.budget_tokens.": {
+    "en": "Hint: OpenAI protocol passes a manual budget as thinking.budget_tokens.",
+    "zh": "提示：OpenAI 协议下手动预算会作为 thinking.budget_tokens 下发。"
+  },
+  "Hint: Thinking is off, the model answers directly.": {
+    "en": "Hint: Thinking is off, the model answers directly.",
+    "zh": "提示：深度思考已关闭，模型将直接作答。"
+  },
+  "Hint: A manual budget takes priority over the effort level.": {
+    "en": "Hint: A manual budget takes priority over the effort level.",
+    "zh": "提示：手动预算的优先级高于思考档位。"
+  },
+  "Hint: The budget is auto-derived from the effort level and Max Tokens.": {
+    "en": "Hint: The budget is auto-derived from the effort level and Max Tokens.",
+    "zh": "提示：预算为自动模式，将按思考档位与最大 Token 数推导。"
   },
   "Network": {
     "en": "Network",
@@ -431,9 +547,9 @@
     "en": "AI Answering",
     "zh": "AI 答题"
   },
-  "Font deobfuscation, OpenAI-compatible API, auto-retry, web search context.": {
-    "en": "Font deobfuscation, OpenAI-compatible API, auto-retry, web search context.",
-    "zh": "字体反混淆，兼容任意 OpenAI 接口，答题失败自动重试，可选联网搜索上下文。"
+  "Font deobfuscation, multi-protocol API, adjustable reasoning effort, auto-retry, web search context.": {
+    "en": "Font deobfuscation, multi-protocol API, adjustable reasoning effort, auto-retry, web search context.",
+    "zh": "字体反混淆，支持多种接口协议与可调思考档位，答题失败自动重试，可选联网搜索上下文。"
   },
   "Question Fetching": {
     "en": "Question Fetching",

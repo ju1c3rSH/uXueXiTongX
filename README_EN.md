@@ -30,6 +30,8 @@ Thanks to both previous authors. This project is a full rewrite fixing numerous 
 
 - Font de-obfuscation via ddddocr glyph recognition (replaces hash lookup)
 - Works with any OpenAI-compatible API endpoint
+- Three switchable protocols: OpenAI Chat Completions / OpenAI Responses / Anthropic Messages (Claude)
+- Adjustable reasoning effort (off / minimal / low / medium / high / extra high / maximum); Anthropic additionally supports adaptive thinking and fixed-budget thinking
 - Auto-retry on failure with fallback answers
 - Optional DuckDuckGo web search for question context
 - Optional vision mode: screenshots sent to multimodal models

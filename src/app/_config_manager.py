@@ -2,8 +2,6 @@
 import logging
 from typing import Any
 
-from openai import OpenAI
-
 from .utils import global_config, save_config
 
 
@@ -11,31 +9,27 @@ class Configuration:
     """全局配置读写类"""
 
     def test_api_connection(self) -> tuple[bool, str]:
-        """测试 OpenAI 兼容接口连通性，返回 (ok, message)
+        """测试接口连通性，返回 (ok, message)
 
-        刻意带上 ``response_format`` 与 ``max_retries=0`` —— 与真实答题
-        请求保持一致：某些模型不带该参数时能返回 200，却会在 JSON Mode
-        下失败，造成「连接测试通过但答题一直失败」的假阴性。
+        刻意复用真实答题的 Provider 与请求形态 —— 各协议的参数位置差异很大
+        （Chat 用 ``response_format``、Responses 用 ``text.format``、
+        Anthropic 用 ``x-api-key`` 头），如果连通性测试只用一种形态，
+        就会出现「连接测试通过但答题一直失败」的假阴性。
         """
-        cfg: dict = global_config.get("openai", {})
-        api_key: str = cfg.get("api_key", "")
-        base_url: str = cfg.get("base_url", "")
-        model: str = cfg.get("model", "")
-        if not api_key:
+        # 局部导入：避免 app 包初始化期就拉起 auto_answer 的依赖链
+        from .auto_answer._llm import build_provider
+        from .config import ConfigProvider
+
+        ai_cfg = ConfigProvider.get_ai()
+        if not ai_cfg.api_key:
             return False, "API key is empty"
-        if not base_url:
+        if not ai_cfg.base_url:
             return False, "Base URL is empty"
+        if not ai_cfg.model:
+            return False, "Model is empty"
         try:
-            client = OpenAI(
-                base_url=base_url, api_key=api_key, timeout=15, max_retries=0
-            )
-            client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": "Say OK"}],
-                max_tokens=16,
-                response_format={"type": "json_object"},
-            )
-            return True, f"OK ({model})"
+            provider = build_provider(ai_cfg, timeout=15)
+            return True, provider.test_connection()
         except Exception as e:
             return False, str(e)[:200]
 
@@ -44,7 +38,7 @@ class Configuration:
         NUMERIC_KEYS = {
             "batch_size", "retry_count", "api_timeout",
             "poll_interval_ms", "poll_max_retry", "speed",
-            "temperature", "max_tokens",
+            "temperature", "max_tokens", "thinking_budget",
         }
         key_str = '.'.join(keys)
         if keys[-1] in NUMERIC_KEYS and not isinstance(value, (int, float)):

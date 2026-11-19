@@ -8,7 +8,7 @@ from version import __version__
 
 FEATURES = [
     ("JS Automation", "iframe traversal, lock/cooldown coordination, auto-reconnect on page refresh."),
-    ("AI Answering", "Font deobfuscation, OpenAI-compatible API, auto-retry, web search context."),
+    ("AI Answering", "Font deobfuscation, multi-protocol API, adjustable reasoning effort, auto-retry, web search context."),
     ("Question Fetching", "Structured JSON extraction, image OCR, patch mode with history memory."),
     ("Stability", "Multi-threaded, WebSocket auto-reconnect, cookie persistence."),
     ("Graphical Interface", "PyQt5 + qfluentwidgets, log panel, config management, theme switching."),

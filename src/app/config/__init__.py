@@ -7,11 +7,26 @@ ConfigProvider 负责桥接 global_config 与类型安全配置。
 
 from app.utils import global_config
 
-from ._quiz_config import QuizConfig
-from ._ai_config import AIConfig
+from ._ai_config import (
+    ANTHROPIC_MIN_BUDGET,
+    AIConfig,
+    APIProtocol,
+    ThinkingEffort,
+    ThinkingMode,
+)
 from ._behavior_config import BehaviorConfig
+from ._quiz_config import QuizConfig
 
-__all__ = ["ConfigProvider", "QuizConfig", "AIConfig", "BehaviorConfig"]
+__all__ = [
+    "ConfigProvider",
+    "QuizConfig",
+    "AIConfig",
+    "BehaviorConfig",
+    "APIProtocol",
+    "ThinkingEffort",
+    "ThinkingMode",
+    "ANTHROPIC_MIN_BUDGET",
+]
 
 
 class ConfigProvider:

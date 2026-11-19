@@ -1,4 +1,5 @@
-"""构建 AI 提示词"""
+"""构建 AI 提示词
+"""
 
 import base64
 import mimetypes
@@ -7,6 +8,8 @@ from io import BytesIO
 from typing import Any
 
 from PIL import Image
+
+from ._llm import ImagePart, Message, TextPart
 
 
 def resolve_placeholders(text: str, image_refs: list[dict[str, Any]]) -> str:
@@ -31,8 +34,7 @@ def build_user_prompt(
         opts = [
             resolve_placeholders(o, image_refs) for o in q.get("选项", [])
         ]
-        # 必须展示真实题号：AI 返回的 question_id 以此为准，
-        # 否则分批作答时批内序号与全局题号错位导致答案映射失败
+        # 必须展示真实题号，否则分批作答时 AI 返回的题号无法映射回全局
         lines.append(
             f"题号:{q.get('题号', '')}\n"
             f"题型:{q.get('题型', '')}\n"
@@ -91,36 +93,60 @@ def _load_image_b64(path: str, max_dim: int = 1024) -> str | None:
         return None
 
 
-def build_vision_messages(
-    questions: list[dict[str, Any]], image_refs: list[dict[str, Any]],
-    search_context: str = "",
-) -> list[dict[str, Any]]:
-    """为多模态模型构建消息（按题干→图片→选项→图片 的顺序交错排列）"""
-    content: list[dict[str, Any]] = []
+def build_vision_message(
+    questions: list[dict[str, Any]],
+    image_refs: list[dict[str, Any]],
+) -> Message:
+    """为多模态模型构建用户消息（按题干→图片→选项→图片 的顺序交错排列）
+
+    顺序必须保持：图文交错关系一旦打乱，模型对「哪张图属于哪道题」的
+    判断就会出错，答案质量随之下降。
+    """
+    parts: list[Any] = []
     for q in questions:
         stem = q.get("题干", "")
         opts = q.get("选项", [])
 
         stem_resolved = resolve_placeholders(stem, image_refs)
         header = f"题号:{q.get('题号', '')} 题型:{q.get('题型', '')}"
-        content.append({"type": "text", "text": f"{header}\n题干:{stem_resolved}"})
+        parts.append(TextPart(f"{header}\n题干:{stem_resolved}"))
         for n in sorted(_extract_indices(stem)):
             if n < len(image_refs):
                 b64 = _load_image_b64(image_refs[n].get("local_path", ""))
                 if b64:
-                    content.append({"type": "image_url", "image_url": {"url": b64}})
+                    parts.append(ImagePart(b64))
 
         for oi, opt in enumerate(opts):
             opt_resolved = resolve_placeholders(opt, image_refs)
             label = chr(65 + oi)
-            content.append({"type": "text", "text": f"选项{label}: {opt_resolved}"})
+            parts.append(TextPart(f"选项{label}: {opt_resolved}"))
             for n in sorted(_extract_indices(opt)):
                 if n < len(image_refs):
                     b64 = _load_image_b64(image_refs[n].get("local_path", ""))
                     if b64:
-                        content.append({"type": "image_url", "image_url": {"url": b64}})
+                        parts.append(ImagePart(b64))
 
-    return [
-        {"role": "system", "content": build_system_prompt(search_context)},
-        {"role": "user", "content": content},
-    ]
+    return Message(role="user", parts=parts)
+
+
+def build_messages(
+    questions: list[dict[str, Any]],
+    image_refs: list[dict[str, Any]],
+    search_context: str = "",
+    use_vision: bool = False,
+) -> list[Message]:
+    """构造完整的中立消息列表（system + user）
+
+    :param questions: 已解密的题目列表
+    :param image_refs: 图片引用（本地路径 + OCR 文本）
+    :param search_context: 联网搜索补充的参考资料
+    :param use_vision: 是否把图片作为多模态输入
+    """
+    system_message = Message.text("system", build_system_prompt(search_context))
+
+    if use_vision and image_refs:
+        return [system_message, build_vision_message(questions, image_refs)]
+
+    # 统一走 build_user_prompt（含真实题号/题型），避免两份 prompt 构造逻辑漂移
+    prompt = build_user_prompt(questions, image_refs or [])
+    return [system_message, Message.text("user", prompt)]

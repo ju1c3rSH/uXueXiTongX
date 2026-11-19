@@ -28,6 +28,8 @@
 
 - 字体反混淆：基于 ddddocr 对混淆字体进行字形识别，替代哈希方案
 - 兼容任意 OpenAI 兼容 API，用户可选择不同模型
+- 三种接口协议可切换：OpenAI Chat Completions / OpenAI Responses / Anthropic Messages（Claude）
+- 推理档位动态可调（关闭 / 极低 / 低 / 中 / 高 / 极高 / 最高），Anthropic 另支持自适应思考与固定预算两种思考方式
 - 答题失败时自动重试，重试达最大次数后回退到默认答案
 - 可选 DuckDuckGo 联网搜索，为 AI 提供题目相关上下文
 - 可选视觉模型模式，将题目截图发送给 AI 分析
