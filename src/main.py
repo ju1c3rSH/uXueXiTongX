@@ -1,4 +1,3 @@
-"""程序入口"""
 import datetime
 import logging
 import os
@@ -6,9 +5,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-# onnxruntime依赖的DLL会被PyInstaller自动包含在EXE中，但需要确保在Qt加载前完成导入，以避免潜在的DLL冲突或加载顺序问题
 try:
-    import onnxruntime  # noqa: F401
+    import onnxruntime
 except ImportError:
     pass
 

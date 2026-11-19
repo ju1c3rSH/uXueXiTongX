@@ -2,10 +2,23 @@
 
 import os
 import sys
+from importlib.util import find_spec
 
-import onnxruntime
 
-_onnx_capi = os.path.join(os.path.dirname(onnxruntime.__file__), "capi")
+def _package_dir(name: str) -> str:
+    """定位包目录，且**不执行包代码**。
+
+    直接 ``import onnxruntime`` 会在构建进程里加载它的 DLL；若构建机上同时存在
+    多份 CRT（PyQt5 自带的旧 vcruntime 与系统版本），DLL 初始化可能失败，
+    让打包在读取 spec 阶段就中断。``find_spec`` 只做路径查找，不触发包初始化。
+    """
+    spec = find_spec(name)
+    if spec is None or not spec.submodule_search_locations:
+        raise SystemExit(f"build.spec: 找不到 {name} 包，请先安装依赖")
+    return list(spec.submodule_search_locations)[0]
+
+
+_onnx_capi = os.path.join(_package_dir("onnxruntime"), "capi")
 
 block_cipher = None
 
@@ -42,6 +55,13 @@ a = Analysis(
         "app.auto_answer._create_map",
         "app.auto_answer._depry_question",
         "app.auto_answer._core_of_answer",
+        "app.auto_answer._llm",
+        "app.auto_answer._llm._base",
+        "app.auto_answer._llm._effort",
+        "app.auto_answer._llm._openai",
+        "app.auto_answer._llm._anthropic",
+        "app.auto_answer._llm._stream_logger",
+        "app.auto_answer._search_cleaner",
         "app.auto_answer._extract_html",
         "app.auto_answer._web_search",
         "ddddocr",
@@ -52,6 +72,7 @@ a = Analysis(
         "aiohttp",
         "websockets",
         "openai",
+        "httpx",
         "bs4",
         "tomlkit",
         "yarl",
