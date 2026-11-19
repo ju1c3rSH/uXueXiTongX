@@ -31,8 +31,7 @@ def _load_default_content() -> str:
         return default_f.read()
 
 
-#: 必须存在的配置段。缺失任意一项都会让程序无法正常功能化
-#: （例如缺 path_groups 会导致 get_path_config 退化成项目根目录）。
+#: 必须存在的配置段；缺失会让路径退化为项目根目录
 REQUIRED_SECTIONS: tuple[str, ...] = (
     "metadata", "openai", "auto_course", "quiz", "network", "ui", "theme",
     "path_groups",
@@ -56,10 +55,7 @@ def _repair_config() -> bool:
 
     logging.warning("配置缺少段落: %s，将从默认配置补全", missing)
     for section in missing:
-        # 嵌套表（如 theme.aoguchi / path_groups.static）必须先有父表节点，
-        # 否则 tomlkit 序列化时会因缺少父表而整段丢弃——
-        # 表现为「补全日志打了，但文件里仍找不到该段」。
-        # 这里用深拷贝脱离 default_doc 的引用，避免残留子节点。
+        # 嵌套表须先有父表节点，否则 tomlkit 会整段丢弃；深拷贝避免污染默认文档
         global_config[section] = copy.deepcopy(dict(default_doc[section]))
 
     try:

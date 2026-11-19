@@ -108,7 +108,6 @@ class ScriptPage(ScrollArea):
         self.group.addSettingCard(self._speed_card)
         layout.addWidget(self.group)
 
-        # --- Logcat ---
         log_header = QWidget()
         log_h = QHBoxLayout(log_header)
         log_h.setContentsMargins(0, 0, 0, 0)
@@ -151,18 +150,14 @@ class ScriptPage(ScrollArea):
             return
         self._connect_error_handler()
 
-        # 先占位忙碌态并连接信号，再派发：
-        # 反序则可能出现「任务已返回 finished，但槽还没连上」的竞态，
-        # 导致按钮永久卡在忙碌文案且回调闭包泄漏。
-        # my_id 为可变容器，派发前为 -1，派发后回填真实 job_id
+        # 先连信号再派发，避免 finished 先返回导致按钮卡住；my_id 为可变容器，派发后回填真实 job_id
         my_id: list[int] = [-1]
 
         def done(finished_id: int, result) -> None:
             # 只处理自己派发的任务，避免其他任务完成时误改本按钮状态
             if finished_id != my_id[0]:
                 return
-            # disconnect 与 connect 必须成对：漏掉会造成闭包泄漏，
-            # 之后每个任务的回调都会滞留并重复改写本按钮
+            # connect/disconnect 必须成对，否则回调闭包滞留并重复改写按钮
             self.backend.finished.disconnect(done)
             self._busy = False
             button.setEnabled(True)

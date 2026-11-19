@@ -21,7 +21,7 @@ def compute_version() -> str:
             return f"1.{feats}.{total}"
         except Exception:
             pass
-    # 为打包exe提供一个版本来源，优先从资源文件读取（build.ps1 会写入版本），其次尝试从安装包元数据读取，最后退回默认版本
+    # build.ps1 写入资源文件；打包环境回退到安装包元数据，最后用默认值
     try:
         import sys
         root = Path(getattr(sys, '_MEIPASS', str(Path.cwd()))).absolute()

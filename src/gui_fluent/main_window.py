@@ -71,7 +71,6 @@ class MainWindow(FluentWindow):
                 # 兜底：至少移除导航项
                 self.navigationInterface.removeWidget(key)
         self._rebuild_navigation()
-        # Retranslate all sub-pages
         self.script_page.retranslate()
         self.api_page.retranslate()
         self.settings_page.retranslate()

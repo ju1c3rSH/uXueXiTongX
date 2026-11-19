@@ -79,12 +79,10 @@ class ThemePage(ScrollArea):
         layout.setContentsMargins(36, 24, 36, 24)
         layout.setSpacing(16)
 
-        # --- Title ---
         self.title = QLabel(tr("Theme"))
         self.title.setStyleSheet("font-size: 26px; font-weight: bold;")
         layout.addWidget(self.title)
 
-        # --- Fluent Mode ---
         self.lbl_mode = QLabel(tr("Fluent Mode"))
         self.lbl_mode.setStyleSheet("font-size: 16px; font-weight: bold;")
         layout.addWidget(self.lbl_mode)
@@ -113,7 +111,6 @@ class ThemePage(ScrollArea):
 
         self._mode_group.buttonClicked.connect(self._on_mode_changed)
 
-        # --- Accent Color Grid ---
         self.lbl_accent = QLabel(tr("Custom Accent"))
         self.lbl_accent.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 12px;")
         layout.addWidget(self.lbl_accent)
@@ -132,7 +129,6 @@ class ThemePage(ScrollArea):
 
         layout.addLayout(grid)
 
-        # --- Live Preview ---
         self.lbl_preview = QLabel(tr("Preview"))
         self.lbl_preview.setStyleSheet("font-size: 16px; font-weight: bold; margin-top: 12px;")
         layout.addWidget(self.lbl_preview)
@@ -150,7 +146,6 @@ class ThemePage(ScrollArea):
         layout.setSpacing(16)
         layout.setContentsMargins(24, 20, 24, 20)
 
-        # Row 1: Button + Slider + Switch
         row1 = QHBoxLayout()
         row1.setSpacing(16)
         self._pv_btn = PrimaryPushButton(tr("Button"))
@@ -166,7 +161,6 @@ class ThemePage(ScrollArea):
         row1.addWidget(self._pv_switch)
         layout.addLayout(row1)
 
-        # Row 2: ProgressBar + CheckBox
         row2 = QHBoxLayout()
         row2.setSpacing(16)
         self._pv_progress = ProgressBar()
@@ -199,7 +193,6 @@ class ThemePage(ScrollArea):
         ui_cfg = global_config.setdefault("ui", {})
         ui_cfg["theme"] = name
         save_config()
-        # Update check marks
         for n, card in self._theme_cards.items():
             card.set_selected(n == name)
 

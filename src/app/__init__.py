@@ -135,11 +135,7 @@ class TaskManager(QObject):
         )
         return str(result)
 
-    #: 关闭流程的总预算（秒）。含「等待 driver_quit 落盘」与「等待线程退出」两段，
-    #: 二者共享此预算 —— 否则两段各自计时会让实际冻结时长远超此值。
-    #: 工作线程可能正忙于启动浏览器 / 下载驱动，单次任务可达数十秒；
-    #: 这里必须有界，否则主线程会被无限期冻结（Qt 的 BlockingQueuedConnection
-    #: 本身不带超时，wait 根本轮不到执行）。
+    #: 关闭总预算（秒）：等待落盘与等待线程退出共用，防止分段计时导致界面冻结超时
     SHUTDOWN_GRACE_SECONDS: int = 8
 
     def close(self) -> None:
@@ -170,18 +166,13 @@ class TaskManager(QObject):
         remaining = max(0.0, deadline - time.monotonic())
         exited = self._thread.wait(int(remaining * 1000))
 
-        # 兜底：预算耗尽时 driver_quit 很可能还没被工作线程执行，
-        # 此处同步补一次——否则浏览器进程会残留成孤儿进程。
-        # driver_quit 自身已加锁幂等，与工作线程并发调用不会重复执行。
+        # 预算耗尽时同步补发 driver_quit，避免浏览器进程残留；该操作加锁幂等，可与工作线程并发
         if not self._driver_quit_done:
             logging.warning("预算耗尽，同步兜底关闭浏览器（可能略微超出预算）")
             self._quit_driver_sync()
 
         if not exited:
-            # 工作线程仍在收尾。额外给一小段宽限期让它自然结束——
-            # QThread 的析构本身是延迟安全的（实测残留线程不会导致
-            # abort），但让线程干净收尾可避免解释器退出时仍在跑 Selenium IO。
-            # 这里刻意不再无限等待：那正是本方法要避免的界面冻结。
+            # 留一小段宽限期让工作线程自然收尾，但不无限等待
             logging.warning("工作线程未在预算内退出，给予宽限期收尾")
             if self._thread.wait(2000):
                 logging.info("工作线程已在宽限期内退出")

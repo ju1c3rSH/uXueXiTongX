@@ -5,15 +5,7 @@ import logging
 import sys
 from pathlib import Path
 
-#: 内置的路径组默认值 —— 与 ``resources/toml/default_config.toml`` 的
-#: ``[path_groups.*]`` 段保持一致。
-#:
-#: 为什么需要这份副本：``get_path_config`` 依赖 ``global_config`` 才能取到路径，
-#: 而 ``global_config`` 的加载又依赖 ``static_path()`` / ``writable_path()``。
-#: 一旦用户的 ``data/config.toml`` 损坏（整段被删/ 被覆盖），
-#: 就没有可回退的路径定义 ——``get(name, [])`` 会退化成项目根目录，
-#: 拿着目录去 ``open()`` 报 ``PermissionError: '项目根路径'``，极难定位。
-#: 保留这份常量作为最后防线，同时让配置与代码的路径定义保持单一来源。
+#: 路径组兜底常量，与 default_config.toml 一致：配置损坏时 global_config 不可用，退化到项目根目录会使 open() 报 PermissionError
 DEFAULT_CONFIG_SEGMENTS: dict[str, dict[str, list[str]]] = {
     "writable": {
         "original_questions": ["data", "temp", "html", "question.html"],
