@@ -4,6 +4,7 @@ dist
 traffic
 tool_scripts/
 test/
+tests/
 .cookies
 .env
 .venv
