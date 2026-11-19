@@ -30,7 +30,11 @@ from ..utils import get_path_config as get_path
 from ._core_of_answer import answer_questions_file, extract_simple_answers
 from ._create_map import create_font_mapping
 from ._depry_question import decode_questions
-from ._extract_html import extract_font_from_html, extract_questions_from_html
+from ._extract_html import (
+    extract_font_from_html,
+    extract_questions_from_html,
+    looks_like_font,
+)
 from ._image_processor import ImageProcessor
 
 
@@ -87,14 +91,26 @@ def _is_quiz_data(raw: str) -> bool:
 
 
 def _persist_font_from_base64(font_base64: str, ttf_path: Path) -> bool:
+    """保存 JS 传来的 font-cxsecret 字体 base64。
+
+    必须校验字节确实是字体：JS 取不到字体时只会给出空串或垃圾数据，
+    若不校验就会落盘一个 0 字节的 obf_font.ttf，随后 TTFont() 抛
+    "Not a TrueType or OpenType font"，让整条答题管线在字体解密阶段崩掉。
+    """
     if not font_base64:
         return False
     try:
-        ttf_path.write_bytes(base64.b64decode(font_base64))
-        return True
+        font_bytes = base64.b64decode(font_base64)
     except Exception as e:
-        logging.warning("quizData 内嵌字体解码失败，将回退 HTML 提取: %s", e)
+        logging.warning("混淆字体 base64 解码失败，将回退 HTML 提取: %s", e)
         return False
+    if not looks_like_font(font_bytes):
+        logging.warning(
+            "混淆字体数据非法（%d 字节），将回退 HTML 提取", len(font_bytes)
+        )
+        return False
+    ttf_path.write_bytes(font_bytes)
+    return True
 
 
 def _persist_font_from_html(raw: str, ttf_path: Path) -> None:
@@ -133,7 +149,12 @@ async def collect_stage(paths: PipelinePaths | None = None) -> CollectedQuiz:
             payload = {}
 
         if not _persist_font_from_base64(payload.get("fontBase64", ""), paths.obf_font):
-            _persist_font_from_html(raw, paths.obf_font)
+            # HTML 兜底仅能从 iframe 源码提取；raw 是 JSON，搜 CSS 会落空并留下坏字体文件
+            html_fallback = payload.get("html", "")
+            if not html_fallback or not _persist_font_from_html(html_fallback, paths.obf_font):
+                logging.warning(
+                    "未获取到 font-cxsecret 字体, 反混淆不可用, 题目将以原始混淆文本提交"
+                )
 
         # JS 端已按文档顺序嵌入 [图片#N]，此处必须原序处理才能保证占位符不错位
         processor = ImageProcessor(paths.image_dir)

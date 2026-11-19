@@ -59,7 +59,14 @@ def create_font_mapping(
     """生成加密字体到真实字符的映射 (基于 OCR 识别)"""
     enc_font: TTFont = TTFont(enc_font_path)
     enc_cmap = enc_font["cmap"].getBestCmap()
-    OcrEngine.get_instance()
+
+    # 先确认 OCR 可用，避免对上千字形做注定失败的识别
+    if not OcrEngine.get_instance().ensure_ready():
+        logging.warning("OCR 模型不可用, 字体反混淆将跳过, 以原始文本提交")
+        if output_json:
+            with output_json.open("w", encoding="utf-8") as f:
+                json.dump({}, f, ensure_ascii=False, indent=2)
+        return {}
 
     mapping: dict[str, str] = {}
 

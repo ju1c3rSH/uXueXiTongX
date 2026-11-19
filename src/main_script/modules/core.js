@@ -1,28 +1,6 @@
-/**使用说明：
- * uXueXiTongX 学习通一键全自动刷课脚本
- * 
- * 功能简介：
- * - 自动识别课程树结构，自动切换章节
- * - 自动播放视频、自动回答互动题目、自动切换倍速
- * - 自动检测 PDF 文档并自动翻页
- * - 2nm的容错处理
- * 
- * 注意事项：
- * - 目前单一章节只识别第一个视频/PDF元素，可能会漏刷
- * - 仅支持学习通网页版，目前仅在FireFox验证，理论上不同浏览器均兼容（IE除外）（真有人用IE？？）
- * - 对于非视频/PDF类型的课程，脚本会尝试直接跳过
- * - 欢迎Issue反馈bug或建议，但请一定一定给出详细信息
- * 
- * 使用说明：
- * 1. 仅在学习通平台页面使用，具体用法参见README.md。
- * 2. 启动脚本后，需手动点击页面以激活脚本。
- * 3. 如需停止，刷新页面即可。
- * 4. 请勿用于商业用途或违反相关法律法规。（这坨玩意有人商用？？？）
- * 
- * 作者：unraous
- * 邮箱：unraous@qq.com
- * 日期：2025-06-16
- * 版本：v1.2.2
+/**
+ * uXueXiTongX 学习通刷课脚本。用法参见 README.md；刷新页面可停止。
+ * 作者：unraous <unraous@qq.com>
  */
 
 
@@ -88,7 +66,6 @@ var hasEnterdct2 = false; // 临时补丁，防止多次进入测验题目处理
 var CONTINUE_AFTER_COMPLETION = globalThis.CONTINUE_AFTER_COMPLETION ?? false;
 var _lastContinueTarget = null;
 
-// 常驻 WebSocket 连接，天活检测标志
 window._uxAlive = true;
 window._uxWs = null;
 

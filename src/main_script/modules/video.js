@@ -35,7 +35,6 @@ function selectMenuItem(paceList) {
     }
 }
 
-// 封装成函数，参数为 video 元素
 var uxRateLockedVideos = new WeakSet(); // 防止对同一视频重复注册倍速锁
 
 function forcePlaybackRate(videoDiv, targetRate = 2.0) {
@@ -56,44 +55,34 @@ function forcePlaybackRate(videoDiv, targetRate = 2.0) {
 
     console.log('当前视频为：', video);
     console.log('正在强制设置视频倍速:', video.playbackRate, '->', targetRate);
-    // 1. 强制设置倍速
     video.playbackRate = targetRate;
     console.log('已强制设置视频倍速:', video.playbackRate);
-    // 2. 防止被检测：重写 playbackRate 属性
+    // 重写属性并拦截监听，防止站点检测并改回倍速
     Object.defineProperty(video, 'playbackRate', {
         get: function() { return targetRate; },
         set: function(val) { /* 忽略外部设置，始终保持 targetRate */ },
         configurable: true
     });
 
-    // 3. 拦截 addEventListener，防止外部监听 playbackratechange
     var oldAddEventListener = video.addEventListener;
     video.addEventListener = function(type, listener, options) {
         if (type === 'ratechange' || type === 'playbackratechange') {
-            // 不注册外部的 ratechange 监听
             return;
         }
         return oldAddEventListener.call(this, type, listener, options);
     };
 
-    // 4. 定时修正，防止被脚本偷偷改回去
     var intervalId = setInterval(function() {
         if (video.playbackRate !== targetRate) {
             video.playbackRate = targetRate;
         }
     }, 1000);
 
-    // 返回一个停止修正的函数
     return function stop() {
         clearInterval(intervalId);
     };
 }
 
-// 用法示例：
-// const video = document.querySelector('video');
-// forcePlaybackRate(video, 2.0);
-// 用法：对每个 video 调用一次即可
-// const stop = forcePlaybackRate(video, 2.0);
 
 function waitForSubmitAndContinue(innerDoc) {
     return new Promise(resolve => {
@@ -110,7 +99,6 @@ function waitForSubmitAndContinue(innerDoc) {
             const submitting = innerDoc.getElementById(VIDEO_QUESTION_SUBMITTING_ID);
             if (submitting && submitting.style.display === 'none') {
                 clearInterval(interval);
-                // 检查“继续学习”按钮
                 const contBtn = innerDoc.getElementById(VIDEO_QUESTION_COMPLETE_ID);
                 if (contBtn && contBtn.style.display === 'block') {
                     contBtn.click();
@@ -157,7 +145,6 @@ function autoQuestionDeal(target, innerDoc) {
                 const checkboxes = innerDoc.querySelectorAll(VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES);
 
                 if (checkboxes.length > 0) {
-                    // 多选
                     const n = checkboxes.length;
                     for (let mask = 1; mask < (1 << n); mask++) {
                         checkboxes.forEach(cb => cb.checked = false);
@@ -175,7 +162,6 @@ function autoQuestionDeal(target, innerDoc) {
                         }
                     }
                 } else if (radios.length > 0) {
-                    // 单选
                     for (const radio of radios) {
                         radio.click();
                         console.log('正在提交单选题目');
@@ -187,13 +173,11 @@ function autoQuestionDeal(target, innerDoc) {
                         }
                     }
                 }
-                // 选项已试完或未找到作答元素
                 releaseLock();
             } else if (pollCount < maxPoll) {
                 pollCount++;
                 setTimeout(poll, DEFAULT_SLEEP_TIME);
             } else {
-                // 等待题目出现超时
                 releaseLock();
             }
         } catch (e) {
@@ -217,9 +201,7 @@ function findVideoElement(innerDoc) {
         console.log('[调试] 未找到 video 元素');
     } else {
         console.log('该章节为video,进行参数捕获', videoDiv);
-        // 优化调试输出部分
 
-        // 使用一个通用函数处理元素检测日志
         function logElementStatus(element, name, found = true) {
             console.log(`[调试] ${found ? '找到' : '未找到'}${name}:`, element || '');
         }
@@ -330,7 +312,7 @@ function autoPlayVideo(innerDoc, videoDiv, launchBtn, target, playControlBtn, pa
                             } else {
                                 console.warn('暂停状态已冻结,请用户手动点击播放按钮');
                             }
-                             //同时兼顾后台播放功能，因为学习通只会在你鼠标离开页面时触发一次暂停，此后无检测
+                             // 兼顾后台播放：学习通只在鼠标离开时触发一次暂停，此后不再检测
                         } else {
                             console.warn('未找到播放控制按钮,请用户手动点击播放');
                         }

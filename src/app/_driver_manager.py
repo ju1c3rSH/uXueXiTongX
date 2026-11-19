@@ -19,6 +19,7 @@ from selenium.webdriver.edge.options import Options as EdgeOptions
 from selenium.webdriver.firefox.options import Options as FirefoxOptions
 
 from .auto_answer import run_pipeline
+from .auto_answer._extract_html import looks_like_font
 from .config import ConfigProvider
 from .utils import get_path_config, global_config, save_config
 
@@ -124,14 +125,25 @@ class CourseHandler:
                 logging.info("收到问题HTML, 长度: %d", len(payload))
             else:
                 font_base64: str = data.get("fontBase64", "")
+                # JS 取不到字体时会回传 iframe 的 HTML，作为 Python 侧的兜底来源
+                html_fallback: str = data.get("html", "")
                 ttf = get_path_config(False, "obf_font")
                 try:
                     if font_base64:
-                        ttf.write_bytes(base64.b64decode(font_base64))
+                        font_bytes = base64.b64decode(font_base64)
+                        # 校验后再落盘：JS 偶发传空/垃圾数据时不能留下 0 字节坏字体
+                        if looks_like_font(font_bytes):
+                            ttf.write_bytes(font_bytes)
+                        else:
+                            logging.warning(
+                                "字体预存数据非法（%d 字节），已跳过（管线将自行降级）",
+                                len(font_bytes),
+                            )
                 except Exception as e:
                     logging.warning("字体预存失败(管线将自行降级): %s", e)
                 payload = json.dumps({
                     "fontBase64": font_base64,
+                    "html": html_fallback,
                     "questions": data.get("questions", []),
                     "images": data.get("images", []),
                 }, ensure_ascii=False)
@@ -378,8 +390,7 @@ class CourseHandler:
         logging.info("%s about:blank 加载完成（%.1f 秒）", browser, time.time() - t_driver)
 
         self._settings.browser = browser
-        # 用 setdefault 而非裸下标：配置结构异常时裸下标会抛 KeyError，
-        # 连带中断 verify_browser，让整个启动流程失败
+        # 用 setdefault 避免配置异常时抛 KeyError 中断启动
         global_config.setdefault("auto_course", {})["browser"] = browser
         save_config()
 
@@ -482,8 +493,7 @@ class CourseHandler:
                 while True:
                     if self._driver is None:
                         break
-                    # 断连时让异常上抛，由下方 except 统一触发 on_error；
-                    # 仅「无标签页」这类正常情况才静默退出
+                    # 断连交由 except 统一上报；仅「无标签页」等正常情况静默退出
                     if not self._switch_to_last_window(raise_on_error=True):
                         logging.info("无可用标签页，鼠标模拟线程退出")
                         break
@@ -503,8 +513,7 @@ class CourseHandler:
 
     def restart_browser(self) -> None:
         logging.info("===== 开始重启浏览器 =====")
-        # 通过代际失效旧监控线程：旧线程可能仍在最长 30s 的 sleep 中，
-        # 仅置 _monitor_active=False 会让重启后的新监控被"已在运行"守卫误跳过
+        # 用代际失效旧监控线程：仅置标志会让重启后的监控被「已在运行」守卫跳过
         self._monitor_generation += 1
         self._monitor_active = False
         self.driver_quit()
@@ -540,9 +549,7 @@ class CourseHandler:
                 return
             try:
                 if self._switch_to_last_window() and self._settings.restore_cookies:
-                    # 用 setdefault 而非裸下标：配置结构异常（如
-                    # auto_course 段缺失）时裸下标会抛 KeyError，
-                    # 在 finally 之前中断，导致 cookie 根本落不了盘
+                    # 用 setdefault 避免缺少 auto_course 段时抛错，导致 cookie 无法落盘
                     ac: dict = global_config.setdefault("auto_course", {})
                     ac["user_cookies"] = self._cookies_to_str(
                         self._driver.get_cookies()

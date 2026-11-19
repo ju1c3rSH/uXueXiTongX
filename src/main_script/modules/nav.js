@@ -80,7 +80,6 @@ function waitForElement(getter, callback, interval = DEFAULT_INTERVAL_TIME, maxT
         try {
             el = getter();
         } catch (e) {
-            // 捕获 DeadObject 或跨域等异常
             console.warn('[waitForElement] getter 异常，终止本轮检测', e);
             stopped = true;
             callback(null);
@@ -96,7 +95,6 @@ function waitForElement(getter, callback, interval = DEFAULT_INTERVAL_TIME, maxT
         }
     }
     tryFind();
-    // 返回一个停止函数，供外部取消
     return () => { stopped = true; };
 }
 
@@ -288,7 +286,6 @@ function findInnerDocs(outerDoc) {
         let Type = '';
         let innerDoc;
 
-        // 判断 iframe 类型
         if (innerIframe.classList.contains(VIDEO_IFRAME_FEATURE_CLASS)) {
             Type = 'Video';
         } else if (innerIframe.classList.contains(PDF_DOC_FEATURE_CLASS)) {
@@ -299,7 +296,6 @@ function findInnerDocs(outerDoc) {
             Type = 'Unknown';
         }
 
-        // 获取 innerDoc
         try {
             innerDoc = innerIframe.contentDocument || innerIframe.contentWindow.document;
             if (!innerDoc) {

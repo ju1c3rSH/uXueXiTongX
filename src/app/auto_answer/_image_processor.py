@@ -18,7 +18,7 @@ class ImageProcessor:
         self._save_dir = save_dir
         self._save_dir.mkdir(parents=True, exist_ok=True)
         self._semaphore = asyncio.Semaphore(5)
-        self._engine = OcrEngine.get_instance()
+        # 不能在此初始化 OCR：模型缺失会让无图片的答题也失败；延迟到真正识别时获取
 
     async def process(self, raw_html: str) -> tuple[str, list[dict[str, Any]]]:
         """返回 (处理后的HTML, ImageRef列表)"""
@@ -101,7 +101,7 @@ class ImageProcessor:
                 file_path = self._save_dir / file_name
                 file_path.write_bytes(img_bytes)
                 ref["local_path"] = str(file_path)
-                ref["ocr_text"] = await self._engine.recognize(
+                ref["ocr_text"] = await OcrEngine.get_instance().recognize(
                     img_bytes, ref["is_latex"]
                 )
         except Exception as e:

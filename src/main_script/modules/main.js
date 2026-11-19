@@ -8,7 +8,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
     }
     handleIframeLock = true;
 
-    // 唯一性控制，防止异步出bug（事实上确实会出很多bug）
     let firstLayerCancel = null;
     let secondLayerCancel = null;
     let thirdLayerCancel = null;
@@ -34,7 +33,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                 return outerDoc;
             },
             (outerDoc) => {
-                // 第二层
                 (function secondLayer() {
                     if (secondLayerCancel) secondLayerCancel();
                     secondLayerCancel = waitForElement(
@@ -59,10 +57,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                 if (learningTest && (prama === 1 || prama === 3) && !hasEnterdct2) {
                                     const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
-                                        // 存在未完成任务点
                                         console.log('有未完成的任务点');
                                     } else {
-                                        // 没有未完成任务点
                                         console.log('所有任务点已完成');
                                         learningTest.click();
                                         hasEnterdct2 = true;
@@ -78,11 +74,9 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     if (DEFAULT_TEST_OPTION !== 0) await timeSleep(25 * DEFAULT_SLEEP_TIME);
                                     const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
-                                        // 存在未完成任务点
                                         console.log('有未完成的任务点');
 
                                     } else {
-                                        // 没有未完成任务点
                                         console.log('所有任务点已完成');
                                         hasEnterdct2 = false;
                                         continueToNextChapter();
@@ -91,7 +85,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                 }
                                 return;
                             }
-                            // 第三层
                             console.log('第三层回调执行');
                             console.log('找到的内层文档数目:', InnerDocs.length);
                             const needSkip = outerDoc.querySelectorAll('.ans-job-icon');
@@ -211,15 +204,13 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 });
                                                             }
                                                             console.log('已获取到答案历史:', answerHistory);
-                                                            //confirm('[调试],已获取到答案历史，准备修补');
                                                             let answerJson = answerFixes(testList, answerHistory);
                                                             if (answerJson.length === 0) {
                                                                 console.warn('修补答案失败，跳过本次提交');
                                                                 resolve();
                                                                 return;
                                                             }
-                                                            // 以实际填入题数判断：修补结果可能因选项类名不匹配而全部落空，
-                                                            // 此时提交等于交白卷，必须放弃
+                                                            // 以实际填入题数为准：修补可能全部落空，提交等于交白卷
                                                             const filled = autoFillAnswers(testList, answerJson);
                                                             if (!filled) {
                                                                 console.warn('修补答案未能填入，跳过本次提交');
@@ -228,7 +219,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                             }
                                                             console.log(`已自动填充 ${filled} 道题修补答案`);
                                                             resolve();
-                                                            //confirm('已修补答案，准备提交');
                                                             submitBtn.click();
                                                             await timeSleep(DEFAULT_SLEEP_TIME);
                                                             const configElement = document.getElementById('workpop');
@@ -242,7 +232,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 }
                                                             }
                                                             await timeSleep(2 * DEFAULT_SLEEP_TIME);
-                                                            //confirm ('已提交测试题目，等待结果');
                                                             const configContent = document.getElementById('popcontent');
                                                             if (configContent && configContent.textContent.includes('未达到及格线')) {
                                                                 console.warn('检测到未及格，需重做！');
@@ -258,10 +247,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 await timeSleep(25 * DEFAULT_SLEEP_TIME);
                                                                 const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                                                 if (unfinished) {
-                                                                    // 存在未完成任务点
                                                                     console.log('有未完成的任务点');
                                                                 } else {
-                                                                    // 没有未完成任务点
                                                                     console.log('所有任务点已完成');
                                                                     hasEnterdct2 = false;
                                                                     continueToNextChapter();
@@ -271,11 +258,13 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                         } else if (window._uxWs && window._uxWs.readyState === WebSocket.OPEN) {
                                                             console.log('已找到题目，开始传输');
                                                             if (answerTable) answerTable = [];
-                                                            const fontBase64 = (typeof getFontBase64 === 'function') ? getFontBase64() : '';
+                                                            const fontBase64 = (typeof getFontBase64 === 'function') ? await getFontBase64(testDoc) : '';
                                                             const quizPayload = (typeof extractQuizData === 'function') ? extractQuizData(testDoc) : { questions: [], images: [] };
                                                             const msg = {
                                                                 type: 'quizData',
                                                                 fontBase64: fontBase64,
+                                                                // JS 没取到字体时，把 iframe 的 HTML 一并回传，供 Python 再兜一次底
+                                                                html: fontBase64 ? '' : ((testDoc.documentElement && testDoc.documentElement.outerHTML) || ''),
                                                                 questions: quizPayload.questions,
                                                                 images: quizPayload.images
                                                             };
@@ -312,8 +301,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                             settle(false);
                                                                             return;
                                                                         }
-                                                                        // 以「实际填入题数」而非数组长度判断：全部为 ERROR 占位时
-                                                                        // 数组非空但一题都填不上，此时提交只会交白卷
+                                                                        // ERROR 占位会让数组非空但一题未填，须按实际填入数判断
                                                                         const filled = autoFillAnswers(testList, answerJson);
                                                                         if (!filled) {
                                                                             console.warn('未能填入任何答案，放弃提交以免交白卷');
@@ -332,7 +320,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 resolve();
                                                                 return;
                                                             }
-                                                            //confirm('已创建答案，准备提交');
                                                             submitBtn.click();
                                                             await timeSleep(DEFAULT_SLEEP_TIME);
                                                             const configElement = document.getElementById('workpop');
@@ -361,10 +348,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 await timeSleep(25 * DEFAULT_SLEEP_TIME);
                                                                 const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                                                 if (unfinished) {
-                                                                    // 存在未完成任务点
                                                                     console.log('有未完成的任务点');
                                                                 } else {
-                                                                    // 没有未完成任务点
                                                                     console.log('所有任务点已完成');
                                                                     hasEnterdct2 = false;
                                                                     continueToNextChapter();
@@ -386,7 +371,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                         taskCount++;
                                     }
                                 }
-                                // 所有任务完成后
                                 console.log('所有章节任务已完成，准备跳转到下一章节');
                                 console.log('检查是否有学习测验');
                                 await timeSleep(10 * DEFAULT_SLEEP_TIME);
@@ -398,10 +382,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                 if (learningTest && (prama === 1 || prama === 3) && !hasEnterdct2) {
                                     const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
-                                        // 存在未完成任务点
                                         console.warn('有未完成的任务点,尝试跳过');
                                     } else {
-                                        // 没有未完成任务点
                                         console.log('所有任务点已完成');
                                          
                                     }
@@ -417,10 +399,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     if (DEFAULT_TEST_OPTION !== 0) await timeSleep(25 * DEFAULT_SLEEP_TIME);
                                     const unfinished = outerDoc.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
-                                        // 存在未完成任务点
                                         console.log('有未完成的任务点');
                                     } else {
-                                        // 没有未完成任务点
                                         console.log('所有任务点已完成');
                                     
                                     }
@@ -429,7 +409,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                 }
                             }
 
-                            // 调用
                             runTasksSerially();
                         })();
                     }
@@ -441,7 +420,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
 }
 
 function startScriptWithMask(mainFunc) { // 启动脚本并创建遮罩，因为只有用户主动激活主页面脚本才能正常运行
-    // 创建全屏透明遮罩
     const mask = document.createElement('div');
     mask.style.position = 'fixed';
     mask.style.left = 0;
@@ -469,7 +447,6 @@ function main() {
     }
     if (typeof checkPageContext === 'function') checkPageContext();
     if (typeof startChapterObserver === 'function') startChapterObserver();
-    // 通知 Python 页面已加载
     try {
         if (window._uxWs && window._uxWs.readyState === WebSocket.OPEN) {
             window._uxWs.send(JSON.stringify({
@@ -521,5 +498,4 @@ if (DEFAULT_SPEED_OPTION) {
     console.log('未开启强制速度模式');
 }
 
-// 启动入口
 startScriptWithMask(main);

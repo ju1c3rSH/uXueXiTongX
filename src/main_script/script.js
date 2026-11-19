@@ -1,29 +1,7 @@
-/* uXueXiTongX v1.14.187 */
-/**使用说明：
- * uXueXiTongX 学习通一键全自动刷课脚本
- * 
- * 功能简介：
- * - 自动识别课程树结构，自动切换章节
- * - 自动播放视频、自动回答互动题目、自动切换倍速
- * - 自动检测 PDF 文档并自动翻页
- * - 2nm的容错处理
- * 
- * 注意事项：
- * - 目前单一章节只识别第一个视频/PDF元素，可能会漏刷
- * - 仅支持学习通网页版，目前仅在FireFox验证，理论上不同浏览器均兼容（IE除外）（真有人用IE？？）
- * - 对于非视频/PDF类型的课程，脚本会尝试直接跳过
- * - 欢迎Issue反馈bug或建议，但请一定一定给出详细信息
- * 
- * 使用说明：
- * 1. 仅在学习通平台页面使用，具体用法参见README.md。
- * 2. 启动脚本后，需手动点击页面以激活脚本。
- * 3. 如需停止，刷新页面即可。
- * 4. 请勿用于商业用途或违反相关法律法规。（这坨玩意有人商用？？？）
- * 
- * 作者：unraous
- * 邮箱：unraous@qq.com
- * 日期：2025-06-16
- * 版本：v1.2.2
+/* uXueXiTongX v1.14.193 */
+/**
+ * uXueXiTongX 学习通刷课脚本。用法参见 README.md；刷新页面可停止。
+ * 作者：unraous <unraous@qq.com>
  */
 
 
@@ -89,7 +67,6 @@ var hasEnterdct2 = false; // 临时补丁，防止多次进入测验题目处理
 var CONTINUE_AFTER_COMPLETION = globalThis.CONTINUE_AFTER_COMPLETION ?? false;
 var _lastContinueTarget = null;
 
-// 常驻 WebSocket 连接，天活检测标志
 window._uxAlive = true;
 window._uxWs = null;
 
@@ -238,7 +215,6 @@ function waitForElement(getter, callback, interval = DEFAULT_INTERVAL_TIME, maxT
         try {
             el = getter();
         } catch (e) {
-            // 捕获 DeadObject 或跨域等异常
             console.warn('[waitForElement] getter 异常，终止本轮检测', e);
             stopped = true;
             callback(null);
@@ -254,7 +230,6 @@ function waitForElement(getter, callback, interval = DEFAULT_INTERVAL_TIME, maxT
         }
     }
     tryFind();
-    // 返回一个停止函数，供外部取消
     return () => { stopped = true; };
 }
 
@@ -446,7 +421,6 @@ function findInnerDocs(outerDoc) {
         let Type = '';
         let innerDoc;
 
-        // 判断 iframe 类型
         if (innerIframe.classList.contains(VIDEO_IFRAME_FEATURE_CLASS)) {
             Type = 'Video';
         } else if (innerIframe.classList.contains(PDF_DOC_FEATURE_CLASS)) {
@@ -457,7 +431,6 @@ function findInnerDocs(outerDoc) {
             Type = 'Unknown';
         }
 
-        // 获取 innerDoc
         try {
             innerDoc = innerIframe.contentDocument || innerIframe.contentWindow.document;
             if (!innerDoc) {
@@ -557,7 +530,6 @@ function selectMenuItem(paceList) {
     }
 }
 
-// 封装成函数，参数为 video 元素
 var uxRateLockedVideos = new WeakSet(); // 防止对同一视频重复注册倍速锁
 
 function forcePlaybackRate(videoDiv, targetRate = 2.0) {
@@ -578,44 +550,34 @@ function forcePlaybackRate(videoDiv, targetRate = 2.0) {
 
     console.log('当前视频为：', video);
     console.log('正在强制设置视频倍速:', video.playbackRate, '->', targetRate);
-    // 1. 强制设置倍速
     video.playbackRate = targetRate;
     console.log('已强制设置视频倍速:', video.playbackRate);
-    // 2. 防止被检测：重写 playbackRate 属性
+    // 重写属性并拦截监听，防止站点检测并改回倍速
     Object.defineProperty(video, 'playbackRate', {
         get: function() { return targetRate; },
         set: function(val) { /* 忽略外部设置，始终保持 targetRate */ },
         configurable: true
     });
 
-    // 3. 拦截 addEventListener，防止外部监听 playbackratechange
     var oldAddEventListener = video.addEventListener;
     video.addEventListener = function(type, listener, options) {
         if (type === 'ratechange' || type === 'playbackratechange') {
-            // 不注册外部的 ratechange 监听
             return;
         }
         return oldAddEventListener.call(this, type, listener, options);
     };
 
-    // 4. 定时修正，防止被脚本偷偷改回去
     var intervalId = setInterval(function() {
         if (video.playbackRate !== targetRate) {
             video.playbackRate = targetRate;
         }
     }, 1000);
 
-    // 返回一个停止修正的函数
     return function stop() {
         clearInterval(intervalId);
     };
 }
 
-// 用法示例：
-// const video = document.querySelector('video');
-// forcePlaybackRate(video, 2.0);
-// 用法：对每个 video 调用一次即可
-// const stop = forcePlaybackRate(video, 2.0);
 
 function waitForSubmitAndContinue(innerDoc) {
     return new Promise(resolve => {
@@ -632,7 +594,6 @@ function waitForSubmitAndContinue(innerDoc) {
             const submitting = innerDoc.getElementById(VIDEO_QUESTION_SUBMITTING_ID);
             if (submitting && submitting.style.display === 'none') {
                 clearInterval(interval);
-                // 检查“继续学习”按钮
                 const contBtn = innerDoc.getElementById(VIDEO_QUESTION_COMPLETE_ID);
                 if (contBtn && contBtn.style.display === 'block') {
                     contBtn.click();
@@ -679,7 +640,6 @@ function autoQuestionDeal(target, innerDoc) {
                 const checkboxes = innerDoc.querySelectorAll(VIDEO_QUESTION_CHECKBOXES_FEATURE_CLASSES);
 
                 if (checkboxes.length > 0) {
-                    // 多选
                     const n = checkboxes.length;
                     for (let mask = 1; mask < (1 << n); mask++) {
                         checkboxes.forEach(cb => cb.checked = false);
@@ -697,7 +657,6 @@ function autoQuestionDeal(target, innerDoc) {
                         }
                     }
                 } else if (radios.length > 0) {
-                    // 单选
                     for (const radio of radios) {
                         radio.click();
                         console.log('正在提交单选题目');
@@ -709,13 +668,11 @@ function autoQuestionDeal(target, innerDoc) {
                         }
                     }
                 }
-                // 选项已试完或未找到作答元素
                 releaseLock();
             } else if (pollCount < maxPoll) {
                 pollCount++;
                 setTimeout(poll, DEFAULT_SLEEP_TIME);
             } else {
-                // 等待题目出现超时
                 releaseLock();
             }
         } catch (e) {
@@ -739,9 +696,7 @@ function findVideoElement(innerDoc) {
         console.log('[调试] 未找到 video 元素');
     } else {
         console.log('该章节为video,进行参数捕获', videoDiv);
-        // 优化调试输出部分
 
-        // 使用一个通用函数处理元素检测日志
         function logElementStatus(element, name, found = true) {
             console.log(`[调试] ${found ? '找到' : '未找到'}${name}:`, element || '');
         }
@@ -852,7 +807,7 @@ function autoPlayVideo(innerDoc, videoDiv, launchBtn, target, playControlBtn, pa
                             } else {
                                 console.warn('暂停状态已冻结,请用户手动点击播放按钮');
                             }
-                             //同时兼顾后台播放功能，因为学习通只会在你鼠标离开页面时触发一次暂停，此后无检测
+                             // 兼顾后台播放：学习通只在鼠标离开时触发一次暂停，此后不再检测
                         } else {
                             console.warn('未找到播放控制按钮,请用户手动点击播放');
                         }
@@ -958,16 +913,14 @@ function findWorkElement(innerDoc) {
     return { testDoc, testList , submitBtn };
 }
 
-// 选项元素在页面上可能带 _dx 后缀（多选/单选/判断三种题型均出现过）。
-// 取选项与点选项必须用同一套选择器，否则会出现「取到选项却点不到」的静默失败。
+// 选项可能带 _dx 后缀，取选项与点击必须用同一套选择器
 function findOptionSpan(quesDiv, key) {
     return quesDiv.querySelector(
         `span.num_option[data="${key}"], span.num_option_dx[data="${key}"]`
     );
 }
 
-// 清除已选项。同样需兼容带/不带 _dx 的两种选中态类名，
-// 否则会出现「旧答案没清掉、新答案又点上」的双选中。
+// 清空时同样要兼容两种选中态类名，否则会双选中
 function clearSelection(quesDiv) {
     const checked = quesDiv.querySelectorAll(
         'span.check_answer, span.check_answer_dx'
@@ -975,10 +928,7 @@ function clearSelection(quesDiv) {
     checked.forEach(span => span.click());
 }
 
-// 以「先定位 → 再清空 → 后点击」的顺序作答。
-// 顺序很重要：若先清空再定位，当目标选项在页面上不存在时，
-// 原本的作答会被清掉却无从重建，该题就从「原答案」退化为「空白」。
-// 返回是否成功填答。
+// 必须先定位再清空：目标不存在时才不会把原答案清成空白
 function applyAnswer(quesDiv, keys) {
     const targets = keys.map(k => [k, findOptionSpan(quesDiv, k)]);
     const hit = targets.filter(([, span]) => span);
@@ -1004,8 +954,7 @@ function autoFillAnswers(testList, answerJson) {
             ans = String(ans);
         }
         ans = ans == null ? '' : ans.trim().toUpperCase();
-        // Python 侧在批量失败时会写入 "ERROR" 占位，此处必须显式排除：
-        // 既避免把它当成合法选项去点击，也避免后续 ans[0] 抛 TypeError
+        // ERROR 占位既不能点击也会让 ans[0] 抛错，必须排除
         if (qNum === '' || ans === '' || ans === 'ERROR') {
             console.warn(`题号${qNum || '?'}答案无效(${JSON.stringify(item["answer"] ?? item["答案"])})，跳过`);
             return;
@@ -1013,7 +962,6 @@ function autoFillAnswers(testList, answerJson) {
         for (const quesDiv of testList) {
             const iTag = quesDiv.querySelector('i');
             if (iTag && iTag.textContent.trim() === qNum) {
-                // 判断题型
                 const titleSpan = quesDiv.querySelector('.newZy_TItle');
                 let type = '';
                 if (titleSpan) {
@@ -1087,7 +1035,6 @@ function answerFixes(testList, answerHistory) {
                 });
                 return;
             } else if (answerHistory[qIndex]?.some(record => record.mark === 'half')) {
-                // 存在半对的答案
                 const ansArr = answerHistory[qIndex]
                     .map(record => record.answer.trim())
                     .flatMap(str => str.includes(',') ? str.split(',').map(s => s.trim()) : str.split(''));
@@ -1106,7 +1053,6 @@ function answerFixes(testList, answerHistory) {
                     answerTable[qIndex][filteredArr[0].charCodeAt(0) - 'A'.charCodeAt(0)] = 0;
                 }
                 console.log('answerTable:', answerTable);
-                //confirm('debug: 可能存在多选题答案修补问题，请检查控制台输出');
             }
             let tryAnother = true;
             let ansStr = "";
@@ -1204,19 +1150,76 @@ function answerFixes(testList, answerHistory) {
 }
 
 
-function getFontBase64() {
-    for (const sheet of document.styleSheets) {
+/**
+ * 从题目文档提取 font-cxsecret 字体 base64。
+ * @font-face 位于题目 iframe 而非顶层；跨 window 时 instanceof CSSFontFaceRule 恒为 false，须用 rule.type === 5 判断。
+ * 依次尝试 CSSOM（data URI 直取、URL fetch）与 HTML 正则兜底。
+ * @param {Document} doc 题目所在文档（iframe 的 document）
+ * @returns {Promise<string>} base64 字符串，未找到时返回 ''
+ */
+async function getFontBase64(doc) {
+    const FONT_FACE_RULE = 5;
+    const docs = [];
+    if (doc) docs.push(doc);
+    if (window.document && docs.indexOf(window.document) === -1) docs.push(window.document);
+
+    for (const d of docs) {
         try {
-            for (const rule of sheet.cssRules) {
-                if (rule instanceof CSSFontFaceRule
-                    && rule.style.fontFamily === '"font-cxsecret"') {
-                    const m = rule.style.src.match(/base64,([^)]+)/);
-                    if (m) return m[1];
+            for (const sheet of d.styleSheets) {
+                let rules;
+                try {
+                    rules = sheet.cssRules;   // 跨域样式表读取会抛异常
+                } catch (e) {
+                    continue;
                 }
+                for (const rule of rules) {
+                    if (!rule || rule.type !== FONT_FACE_RULE) continue;
+                    const family = (rule.style.fontFamily || '')
+                        .replace(/["']/g, '').trim().toLowerCase();
+                    if (family !== 'font-cxsecret') continue;
+                    const src = rule.style.src || '';
+                    const m = src.match(/base64,([A-Za-z0-9+/=]+)/);
+                    if (m) return m[1];
+                    const urlM = src.match(/url\(\s*['"]?([^'")]+)['"]?\s*\)/);
+                    if (urlM) {
+                        const b64 = await fetchFontAsBase64(urlM[1]);
+                        if (b64) return b64;
+                    }
+                }
+            }
+        } catch(e) {}
+
+        try {
+            const html = (d.documentElement && d.documentElement.outerHTML) || '';
+            const blocks = html.match(/@font-face\s*\{[^}]*\}/gi) || [];
+            for (const b of blocks) {
+                if (!/font-cxsecret/i.test(b)) continue;
+                const m = b.match(/base64,([A-Za-z0-9+/=]+)/);
+                if (m) return m[1];
             }
         } catch(e) {}
     }
     return '';
+}
+
+/**
+ * 抓取字体文件并转成 base64。
+ * 用于 @font-face 的 src 是 URL 而非 data URI 的场景。
+ */
+async function fetchFontAsBase64(url) {
+    try {
+        const resp = await fetch(url, { credentials: 'include' });
+        if (!resp.ok) return '';
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        let binary = '';
+        const CHUNK = 0x8000;
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+        }
+        return btoa(binary);
+    } catch (e) {
+        return '';
+    }
 }
 
 function _nodeToText(element, images) {
@@ -1265,7 +1268,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
     }
     handleIframeLock = true;
 
-    // 唯一性控制，防止异步出bug（事实上确实会出很多bug）
     let firstLayerCancel = null;
     let secondLayerCancel = null;
     let thirdLayerCancel = null;
@@ -1291,7 +1293,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                 return outerDoc;
             },
             (outerDoc) => {
-                // 第二层
                 (function secondLayer() {
                     if (secondLayerCancel) secondLayerCancel();
                     secondLayerCancel = waitForElement(
@@ -1316,10 +1317,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                 if (learningTest && (prama === 1 || prama === 3) && !hasEnterdct2) {
                                     const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
-                                        // 存在未完成任务点
                                         console.log('有未完成的任务点');
                                     } else {
-                                        // 没有未完成任务点
                                         console.log('所有任务点已完成');
                                         learningTest.click();
                                         hasEnterdct2 = true;
@@ -1335,11 +1334,9 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     if (DEFAULT_TEST_OPTION !== 0) await timeSleep(25 * DEFAULT_SLEEP_TIME);
                                     const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
-                                        // 存在未完成任务点
                                         console.log('有未完成的任务点');
 
                                     } else {
-                                        // 没有未完成任务点
                                         console.log('所有任务点已完成');
                                         hasEnterdct2 = false;
                                         continueToNextChapter();
@@ -1348,7 +1345,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                 }
                                 return;
                             }
-                            // 第三层
                             console.log('第三层回调执行');
                             console.log('找到的内层文档数目:', InnerDocs.length);
                             const needSkip = outerDoc.querySelectorAll('.ans-job-icon');
@@ -1468,15 +1464,13 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 });
                                                             }
                                                             console.log('已获取到答案历史:', answerHistory);
-                                                            //confirm('[调试],已获取到答案历史，准备修补');
                                                             let answerJson = answerFixes(testList, answerHistory);
                                                             if (answerJson.length === 0) {
                                                                 console.warn('修补答案失败，跳过本次提交');
                                                                 resolve();
                                                                 return;
                                                             }
-                                                            // 以实际填入题数判断：修补结果可能因选项类名不匹配而全部落空，
-                                                            // 此时提交等于交白卷，必须放弃
+                                                            // 以实际填入题数为准：修补可能全部落空，提交等于交白卷
                                                             const filled = autoFillAnswers(testList, answerJson);
                                                             if (!filled) {
                                                                 console.warn('修补答案未能填入，跳过本次提交');
@@ -1485,7 +1479,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                             }
                                                             console.log(`已自动填充 ${filled} 道题修补答案`);
                                                             resolve();
-                                                            //confirm('已修补答案，准备提交');
                                                             submitBtn.click();
                                                             await timeSleep(DEFAULT_SLEEP_TIME);
                                                             const configElement = document.getElementById('workpop');
@@ -1499,7 +1492,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 }
                                                             }
                                                             await timeSleep(2 * DEFAULT_SLEEP_TIME);
-                                                            //confirm ('已提交测试题目，等待结果');
                                                             const configContent = document.getElementById('popcontent');
                                                             if (configContent && configContent.textContent.includes('未达到及格线')) {
                                                                 console.warn('检测到未及格，需重做！');
@@ -1515,10 +1507,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 await timeSleep(25 * DEFAULT_SLEEP_TIME);
                                                                 const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                                                 if (unfinished) {
-                                                                    // 存在未完成任务点
                                                                     console.log('有未完成的任务点');
                                                                 } else {
-                                                                    // 没有未完成任务点
                                                                     console.log('所有任务点已完成');
                                                                     hasEnterdct2 = false;
                                                                     continueToNextChapter();
@@ -1528,11 +1518,13 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                         } else if (window._uxWs && window._uxWs.readyState === WebSocket.OPEN) {
                                                             console.log('已找到题目，开始传输');
                                                             if (answerTable) answerTable = [];
-                                                            const fontBase64 = (typeof getFontBase64 === 'function') ? getFontBase64() : '';
+                                                            const fontBase64 = (typeof getFontBase64 === 'function') ? await getFontBase64(testDoc) : '';
                                                             const quizPayload = (typeof extractQuizData === 'function') ? extractQuizData(testDoc) : { questions: [], images: [] };
                                                             const msg = {
                                                                 type: 'quizData',
                                                                 fontBase64: fontBase64,
+                                                                // JS 没取到字体时，把 iframe 的 HTML 一并回传，供 Python 再兜一次底
+                                                                html: fontBase64 ? '' : ((testDoc.documentElement && testDoc.documentElement.outerHTML) || ''),
                                                                 questions: quizPayload.questions,
                                                                 images: quizPayload.images
                                                             };
@@ -1569,8 +1561,7 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                             settle(false);
                                                                             return;
                                                                         }
-                                                                        // 以「实际填入题数」而非数组长度判断：全部为 ERROR 占位时
-                                                                        // 数组非空但一题都填不上，此时提交只会交白卷
+                                                                        // ERROR 占位会让数组非空但一题未填，须按实际填入数判断
                                                                         const filled = autoFillAnswers(testList, answerJson);
                                                                         if (!filled) {
                                                                             console.warn('未能填入任何答案，放弃提交以免交白卷');
@@ -1589,7 +1580,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 resolve();
                                                                 return;
                                                             }
-                                                            //confirm('已创建答案，准备提交');
                                                             submitBtn.click();
                                                             await timeSleep(DEFAULT_SLEEP_TIME);
                                                             const configElement = document.getElementById('workpop');
@@ -1618,10 +1608,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                                                 await timeSleep(25 * DEFAULT_SLEEP_TIME);
                                                                 const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                                                 if (unfinished) {
-                                                                    // 存在未完成任务点
                                                                     console.log('有未完成的任务点');
                                                                 } else {
-                                                                    // 没有未完成任务点
                                                                     console.log('所有任务点已完成');
                                                                     hasEnterdct2 = false;
                                                                     continueToNextChapter();
@@ -1643,7 +1631,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                         taskCount++;
                                     }
                                 }
-                                // 所有任务完成后
                                 console.log('所有章节任务已完成，准备跳转到下一章节');
                                 console.log('检查是否有学习测验');
                                 await timeSleep(10 * DEFAULT_SLEEP_TIME);
@@ -1655,10 +1642,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                 if (learningTest && (prama === 1 || prama === 3) && !hasEnterdct2) {
                                     const unfinished = document.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
-                                        // 存在未完成任务点
                                         console.warn('有未完成的任务点,尝试跳过');
                                     } else {
-                                        // 没有未完成任务点
                                         console.log('所有任务点已完成');
                                          
                                     }
@@ -1674,10 +1659,8 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                     if (DEFAULT_TEST_OPTION !== 0) await timeSleep(25 * DEFAULT_SLEEP_TIME);
                                     const unfinished = outerDoc.querySelector(UNFINISHED_JOB_SELECTOR);
                                     if (unfinished) {
-                                        // 存在未完成任务点
                                         console.log('有未完成的任务点');
                                     } else {
-                                        // 没有未完成任务点
                                         console.log('所有任务点已完成');
                                     
                                     }
@@ -1686,7 +1669,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
                                 }
                             }
 
-                            // 调用
                             runTasksSerially();
                         })();
                     }
@@ -1698,7 +1680,6 @@ async function handleIframeChange(prama = DEFAULT_TEST_OPTION) {
 }
 
 function startScriptWithMask(mainFunc) { // 启动脚本并创建遮罩，因为只有用户主动激活主页面脚本才能正常运行
-    // 创建全屏透明遮罩
     const mask = document.createElement('div');
     mask.style.position = 'fixed';
     mask.style.left = 0;
@@ -1726,7 +1707,6 @@ function main() {
     }
     if (typeof checkPageContext === 'function') checkPageContext();
     if (typeof startChapterObserver === 'function') startChapterObserver();
-    // 通知 Python 页面已加载
     try {
         if (window._uxWs && window._uxWs.readyState === WebSocket.OPEN) {
             window._uxWs.send(JSON.stringify({
@@ -1778,7 +1758,6 @@ if (DEFAULT_SPEED_OPTION) {
     console.log('未开启强制速度模式');
 }
 
-// 启动入口
 startScriptWithMask(main);
 
 

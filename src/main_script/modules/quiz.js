@@ -27,16 +27,14 @@ function findWorkElement(innerDoc) {
     return { testDoc, testList , submitBtn };
 }
 
-// 选项元素在页面上可能带 _dx 后缀（多选/单选/判断三种题型均出现过）。
-// 取选项与点选项必须用同一套选择器，否则会出现「取到选项却点不到」的静默失败。
+// 选项可能带 _dx 后缀，取选项与点击必须用同一套选择器
 function findOptionSpan(quesDiv, key) {
     return quesDiv.querySelector(
         `span.num_option[data="${key}"], span.num_option_dx[data="${key}"]`
     );
 }
 
-// 清除已选项。同样需兼容带/不带 _dx 的两种选中态类名，
-// 否则会出现「旧答案没清掉、新答案又点上」的双选中。
+// 清空时同样要兼容两种选中态类名，否则会双选中
 function clearSelection(quesDiv) {
     const checked = quesDiv.querySelectorAll(
         'span.check_answer, span.check_answer_dx'
@@ -44,10 +42,7 @@ function clearSelection(quesDiv) {
     checked.forEach(span => span.click());
 }
 
-// 以「先定位 → 再清空 → 后点击」的顺序作答。
-// 顺序很重要：若先清空再定位，当目标选项在页面上不存在时，
-// 原本的作答会被清掉却无从重建，该题就从「原答案」退化为「空白」。
-// 返回是否成功填答。
+// 必须先定位再清空：目标不存在时才不会把原答案清成空白
 function applyAnswer(quesDiv, keys) {
     const targets = keys.map(k => [k, findOptionSpan(quesDiv, k)]);
     const hit = targets.filter(([, span]) => span);
@@ -73,8 +68,7 @@ function autoFillAnswers(testList, answerJson) {
             ans = String(ans);
         }
         ans = ans == null ? '' : ans.trim().toUpperCase();
-        // Python 侧在批量失败时会写入 "ERROR" 占位，此处必须显式排除：
-        // 既避免把它当成合法选项去点击，也避免后续 ans[0] 抛 TypeError
+        // ERROR 占位既不能点击也会让 ans[0] 抛错，必须排除
         if (qNum === '' || ans === '' || ans === 'ERROR') {
             console.warn(`题号${qNum || '?'}答案无效(${JSON.stringify(item["answer"] ?? item["答案"])})，跳过`);
             return;
@@ -82,7 +76,6 @@ function autoFillAnswers(testList, answerJson) {
         for (const quesDiv of testList) {
             const iTag = quesDiv.querySelector('i');
             if (iTag && iTag.textContent.trim() === qNum) {
-                // 判断题型
                 const titleSpan = quesDiv.querySelector('.newZy_TItle');
                 let type = '';
                 if (titleSpan) {
@@ -156,7 +149,6 @@ function answerFixes(testList, answerHistory) {
                 });
                 return;
             } else if (answerHistory[qIndex]?.some(record => record.mark === 'half')) {
-                // 存在半对的答案
                 const ansArr = answerHistory[qIndex]
                     .map(record => record.answer.trim())
                     .flatMap(str => str.includes(',') ? str.split(',').map(s => s.trim()) : str.split(''));
@@ -175,7 +167,6 @@ function answerFixes(testList, answerHistory) {
                     answerTable[qIndex][filteredArr[0].charCodeAt(0) - 'A'.charCodeAt(0)] = 0;
                 }
                 console.log('answerTable:', answerTable);
-                //confirm('debug: 可能存在多选题答案修补问题，请检查控制台输出');
             }
             let tryAnother = true;
             let ansStr = "";
@@ -273,19 +264,76 @@ function answerFixes(testList, answerHistory) {
 }
 
 
-function getFontBase64() {
-    for (const sheet of document.styleSheets) {
+/**
+ * 从题目文档提取 font-cxsecret 字体 base64。
+ * @font-face 位于题目 iframe 而非顶层；跨 window 时 instanceof CSSFontFaceRule 恒为 false，须用 rule.type === 5 判断。
+ * 依次尝试 CSSOM（data URI 直取、URL fetch）与 HTML 正则兜底。
+ * @param {Document} doc 题目所在文档（iframe 的 document）
+ * @returns {Promise<string>} base64 字符串，未找到时返回 ''
+ */
+async function getFontBase64(doc) {
+    const FONT_FACE_RULE = 5;
+    const docs = [];
+    if (doc) docs.push(doc);
+    if (window.document && docs.indexOf(window.document) === -1) docs.push(window.document);
+
+    for (const d of docs) {
         try {
-            for (const rule of sheet.cssRules) {
-                if (rule instanceof CSSFontFaceRule
-                    && rule.style.fontFamily === '"font-cxsecret"') {
-                    const m = rule.style.src.match(/base64,([^)]+)/);
-                    if (m) return m[1];
+            for (const sheet of d.styleSheets) {
+                let rules;
+                try {
+                    rules = sheet.cssRules;   // 跨域样式表读取会抛异常
+                } catch (e) {
+                    continue;
                 }
+                for (const rule of rules) {
+                    if (!rule || rule.type !== FONT_FACE_RULE) continue;
+                    const family = (rule.style.fontFamily || '')
+                        .replace(/["']/g, '').trim().toLowerCase();
+                    if (family !== 'font-cxsecret') continue;
+                    const src = rule.style.src || '';
+                    const m = src.match(/base64,([A-Za-z0-9+/=]+)/);
+                    if (m) return m[1];
+                    const urlM = src.match(/url\(\s*['"]?([^'")]+)['"]?\s*\)/);
+                    if (urlM) {
+                        const b64 = await fetchFontAsBase64(urlM[1]);
+                        if (b64) return b64;
+                    }
+                }
+            }
+        } catch(e) {}
+
+        try {
+            const html = (d.documentElement && d.documentElement.outerHTML) || '';
+            const blocks = html.match(/@font-face\s*\{[^}]*\}/gi) || [];
+            for (const b of blocks) {
+                if (!/font-cxsecret/i.test(b)) continue;
+                const m = b.match(/base64,([A-Za-z0-9+/=]+)/);
+                if (m) return m[1];
             }
         } catch(e) {}
     }
     return '';
+}
+
+/**
+ * 抓取字体文件并转成 base64。
+ * 用于 @font-face 的 src 是 URL 而非 data URI 的场景。
+ */
+async function fetchFontAsBase64(url) {
+    try {
+        const resp = await fetch(url, { credentials: 'include' });
+        if (!resp.ok) return '';
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        let binary = '';
+        const CHUNK = 0x8000;
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+        }
+        return btoa(binary);
+    } catch (e) {
+        return '';
+    }
 }
 
 function _nodeToText(element, images) {
