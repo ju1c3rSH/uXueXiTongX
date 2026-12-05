@@ -26,7 +26,7 @@ from typing import Any
 
 import httpx
 
-from ...config import AIConfig, APIProtocol, ThinkingMode
+from ...config import AIConfig, APIProtocol, SearchConfig, ThinkingMode
 from ._base import (
     STREAM_CONTENT,
     STREAM_REASONING,
@@ -41,6 +41,7 @@ from ._base import (
     text_of,
 )
 from ._effort import ThinkingPlan, resolve_thinking_plan
+from ._search_tool import SearchToolSpec
 
 __all__ = ["AnthropicProvider", "AnthropicAPIError", "ANTHROPIC_VERSION"]
 
@@ -124,13 +125,30 @@ def _to_anthropic_payload(
     return "\n\n".join(system_chunks), chat
 
 
+def _citations_of_block(block: dict[str, Any]) -> list[dict[str, str]]:
+    citations: list[dict[str, str]] = []
+    for citation in block.get("citations") or []:
+        if not isinstance(citation, dict):
+            continue
+        citations.append({
+            "url": str(citation.get("url", "") or ""),
+            "title": str(citation.get("title", "") or ""),
+        })
+    return citations
+
+
 class AnthropicProvider(LLMProvider):
     """Anthropic Messages 协议"""
 
     protocol = APIProtocol.ANTHROPIC
 
-    def __init__(self, ai_cfg: AIConfig, timeout: int = 60) -> None:
-        super().__init__(ai_cfg, timeout)
+    def __init__(
+        self,
+        ai_cfg: AIConfig,
+        search_cfg: SearchConfig,
+        timeout: int = 60,
+    ) -> None:
+        super().__init__(ai_cfg, search_cfg, timeout)
         self._endpoint = _build_endpoint(ai_cfg.base_url)
 
 
@@ -149,6 +167,7 @@ class AnthropicProvider(LLMProvider):
         plan: ThinkingPlan,
         max_tokens: int,
         display_thinking: bool = True,
+        spec: SearchToolSpec | None = None,
     ) -> dict[str, Any]:
         system, chat = _to_anthropic_payload(messages)
         payload: dict[str, Any] = {
@@ -158,6 +177,8 @@ class AnthropicProvider(LLMProvider):
         }
         if system:
             payload["system"] = system
+        if spec is not None and spec.tools:
+            payload["tools"] = spec.tools
 
         if plan.mode is ThinkingMode.AUTO:
             thinking: dict[str, Any] = {"type": "adaptive"}
@@ -256,6 +277,8 @@ class AnthropicProvider(LLMProvider):
                 ThinkingPlan(ThinkingMode.BUDGET, budget=budget),
                 payload.get("max_tokens", self.cfg.max_tokens),
             )
+            if payload.get("tools"):
+                fallback["tools"] = payload["tools"]
             return self._post(fallback)
 
     @staticmethod
@@ -266,31 +289,43 @@ class AnthropicProvider(LLMProvider):
         return any(hint in lowered for hint in hints)
 
 
-    def complete(
-        self, messages: list[Message], on_chunk: ChunkCallback | None = None
+    def _complete(
+        self,
+        messages: list[Message],
+        on_chunk: ChunkCallback | None,
+        spec: SearchToolSpec | None,
     ) -> LLMResult:
         self._require_credentials()
         if on_chunk is None:
-            return self._complete_blocking(messages)
-        return self._complete_stream(messages, on_chunk)
+            return self._complete_blocking(messages, spec)
+        return self._complete_stream(messages, on_chunk, spec)
 
-    def _complete_blocking(self, messages: list[Message]) -> LLMResult:
+    def _complete_blocking(
+        self, messages: list[Message], spec: SearchToolSpec | None
+    ) -> LLMResult:
         plan = self._plan()
-        payload = self._build_payload(messages, plan, self._effective_max_tokens(plan))
+        payload = self._build_payload(
+            messages, plan, self._effective_max_tokens(plan), spec=spec
+        )
         data = self._post_with_fallback(payload)
 
         logging.info("Input Messages: %s", messages)
-        text, reasoning = self._parse_content(data)
+        text, reasoning, citations = self._parse_content(data)
         if not text:
             raise LLMResponseError("AI returned empty content")
-        return LLMResult(content=text, reasoning=reasoning)
+        return LLMResult(content=text, reasoning=reasoning, citations=citations)
 
     def _complete_stream(
-        self, messages: list[Message], on_chunk: ChunkCallback
+        self,
+        messages: list[Message],
+        on_chunk: ChunkCallback,
+        spec: SearchToolSpec | None,
     ) -> LLMResult:
         """流式请求：解析 SSE，逐条吐出思考与回答增量"""
         plan = self._plan()
-        payload = self._build_payload(messages, plan, self._effective_max_tokens(plan))
+        payload = self._build_payload(
+            messages, plan, self._effective_max_tokens(plan), spec=spec
+        )
         text_parts, reasoning_parts = self._stream_sse(payload, on_chunk)
 
         content = "".join(text_parts).strip()
@@ -357,23 +392,27 @@ class AnthropicProvider(LLMProvider):
         return text_parts, reasoning_parts
 
     @staticmethod
-    def _parse_content(data: dict[str, Any]) -> tuple[str, str | None]:
+    def _parse_content(
+        data: dict[str, Any],
+    ) -> tuple[str, str | None, list[dict[str, str]] | None]:
         """从非流式响应里取出文本与思考内容"""
         text_parts: list[str] = []
         thinking_parts: list[str] = []
+        citations: list[dict[str, str]] = []
         for block in data.get("content", []) or []:
             if not isinstance(block, dict):
                 continue
             block_type = block.get("type")
             if block_type == "text":
                 text_parts.append(str(block.get("text", "")))
+                citations.extend(_citations_of_block(block))
             elif block_type == "thinking":
                 thinking_parts.append(str(block.get("thinking", "")))
 
         reasoning = "\n".join(thinking_parts) if thinking_parts else None
         if reasoning:
             logging.info("Reasoning Content: %s", reasoning)
-        return "".join(text_parts).strip(), reasoning
+        return "".join(text_parts).strip(), reasoning, citations or None
 
     def test_connection(self) -> str:
         self._require_credentials()

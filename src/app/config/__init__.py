@@ -16,15 +16,19 @@ from ._ai_config import (
 )
 from ._behavior_config import BehaviorConfig
 from ._quiz_config import QuizConfig
+from ._search_config import SearchConfig, SearchDialect, SearchMode
 
 __all__ = [
     "ConfigProvider",
     "QuizConfig",
     "AIConfig",
     "BehaviorConfig",
+    "SearchConfig",
     "APIProtocol",
     "ThinkingEffort",
     "ThinkingMode",
+    "SearchMode",
+    "SearchDialect",
     "ANTHROPIC_MIN_BUDGET",
 ]
 
@@ -42,3 +46,21 @@ class ConfigProvider:
     @staticmethod
     def get_behavior() -> BehaviorConfig:
         return BehaviorConfig.from_dict(global_config.get("auto_course", {}))
+
+    @staticmethod
+    def get_search() -> SearchConfig:
+        raw = dict(global_config.get("search", {}) or {})
+        legacy = global_config.get("auto_course", {}) or {}
+        if "mode" not in raw:
+            raw["mode"] = "engine" if legacy.get("enable_search", True) else "off"
+        legacy_keys = {
+            "max_results": "search_max_results",
+            "body_max_chars": "search_body_max_chars",
+            "context_max_chars": "search_context_max_chars",
+            "max_items": "search_max_items",
+            "dedup_threshold": "search_dedup_threshold",
+        }
+        for key, legacy_key in legacy_keys.items():
+            if key not in raw and legacy_key in legacy:
+                raw[key] = legacy[legacy_key]
+        return SearchConfig.from_dict(raw)

@@ -271,6 +271,74 @@
     "en": "Dedup Threshold (x100)",
     "zh": "去重阈值（x100）"
   },
+  "Search Mode": {
+    "en": "Search Mode",
+    "zh": "搜索模式"
+  },
+  "Search Dialect": {
+    "en": "Search Dialect",
+    "zh": "搜索方言"
+  },
+  "Max Searches": {
+    "en": "Max Searches",
+    "zh": "最大搜索次数"
+  },
+  "Search Off": {
+    "en": "Search Off",
+    "zh": "关闭搜索"
+  },
+  "Search Engine": {
+    "en": "Search Engine",
+    "zh": "搜索引擎"
+  },
+  "AI Native Search": {
+    "en": "AI Native Search",
+    "zh": "AI 内嵌搜索"
+  },
+  "Both Search Modes": {
+    "en": "Both Search Modes",
+    "zh": "两者都用"
+  },
+  "Auto Detect": {
+    "en": "Auto Detect",
+    "zh": "自动识别"
+  },
+  "DeepSeek": {
+    "en": "DeepSeek",
+    "zh": "DeepSeek"
+  },
+  "OpenAI": {
+    "en": "OpenAI",
+    "zh": "OpenAI"
+  },
+  "Anthropic": {
+    "en": "Anthropic",
+    "zh": "Anthropic"
+  },
+  "Kimi": {
+    "en": "Kimi",
+    "zh": "Kimi"
+  },
+  "Bailian": {
+    "en": "Bailian",
+    "zh": "百炼"
+  },
+  "Hint: Search is disabled.": {
+    "en": "Hint: Search is disabled.",
+    "zh": "提示：已关闭搜索。"
+  },
+  "Hint: Search engine results are cleaned and compressed to save tokens.": {
+    "en": "Hint: Search engine results are cleaned and compressed to save tokens.",
+    "zh": "提示：搜索引擎结果会经过清洗与压缩，以降低 token 消耗。"
+  },
+  "Hint: The model searches on the server side. Search calls may be billed by the provider; set API Timeout to at least 90 seconds.": {
+    "en": "Hint: The model searches on the server side. Search calls may be billed by the provider; set API Timeout to at least 90 seconds.",
+    "zh": "提示：由模型在服务端自行联网，搜索调用可能产生额外费用；建议将 API Timeout 设为至少 90 秒。"
+  },
+  "Hint: Both channels are used - engine results enter the prompt and the model also searches server-side.": {
+    "en": "Hint: Both channels are used - engine results enter the prompt and the model also searches server-side.",
+    "zh": "提示：同时使用两条通道 —— 搜索引擎结果进入提示词，模型也会在服务端自行联网。"
+  },
   "Off": {
     "en": "Off",
     "zh": "关闭"
@@ -549,7 +617,7 @@
   },
   "Font deobfuscation, multi-protocol API, adjustable reasoning effort, auto-retry, web search context.": {
     "en": "Font deobfuscation, multi-protocol API, adjustable reasoning effort, auto-retry, web search context.",
-    "zh": "字体反混淆，支持多种接口协议与可调思考档位，答题失败自动重试，可选联网搜索上下文。"
+    "zh": "字体反混淆，支持多种接口协议与可调思考档位，答题失败自动重试，可选搜索引擎或 AI 内嵌搜索。"
   },
   "Question Fetching": {
     "en": "Question Fetching",

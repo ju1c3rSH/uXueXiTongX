@@ -6,8 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..config import AIConfig, ConfigProvider, QuizConfig
-from ..utils import global_config
+from ..config import AIConfig, ConfigProvider, QuizConfig, SearchConfig
 from ._llm import (
     LLMError,
     Message,
@@ -16,25 +15,28 @@ from ._llm import (
     parse_json_payload,
 )
 from ._prompt_builder import build_messages
-from ._web_search import build_cleaner_config, search_for_questions
+from ._web_search import collect_search_context
 
 
 def chat_with_llm(
     messages: list[Message],
     ai_cfg: AIConfig | None = None,
     quiz_cfg: QuizConfig | None = None,
+    search_cfg: SearchConfig | None = None,
     on_chunk=None,
 ) -> str:
     """
-    若 ai_cfg / quiz_cfg 不传入，自动从 global_config 最新值构造（热更新）。
+    若 ai_cfg / quiz_cfg / search_cfg 不传入，自动从 global_config 最新值构造（热更新）。
     若外层调用方已传入，以此处参数为准。
     """
     if ai_cfg is None:
         ai_cfg = ConfigProvider.get_ai()
     if quiz_cfg is None:
         quiz_cfg = ConfigProvider.get_quiz()
+    if search_cfg is None:
+        search_cfg = ConfigProvider.get_search()
 
-    provider = build_provider(ai_cfg, timeout=quiz_cfg.api_timeout)
+    provider = build_provider(ai_cfg, search_cfg, timeout=quiz_cfg.api_timeout)
     result = provider.complete(messages, on_chunk=on_chunk)
     return result.content
 
@@ -42,44 +44,45 @@ def chat_with_llm(
 def answer_questions_batch(
     questions: list[dict[str, str]],
     image_refs: list[dict[str, Any]] | None = None,
+    *,
     quiz_cfg: QuizConfig | None = None,
     ai_cfg: AIConfig | None = None,
+    search_cfg: SearchConfig | None = None,
 ) -> str:
     """批量请求AI回答题目, 返回JSON字符串, 多次失败则返回默认答案A的JSON"""
     if quiz_cfg is None:
         quiz_cfg = ConfigProvider.get_quiz()
     if ai_cfg is None:
         ai_cfg = ConfigProvider.get_ai()
+    if search_cfg is None:
+        search_cfg = ConfigProvider.get_search()
 
     search_context: str = ""
-    course_config = global_config.get("auto_course", {})
-    if course_config.get("enable_search", True):
-        max_results: int = course_config.get("search_max_results", 3)
-        search_context = search_for_questions(
-            questions, max_results, build_cleaner_config(course_config)
-        )
+    if search_cfg.engine_enabled:
+        search_context = collect_search_context(questions, search_cfg)
 
     messages = build_messages(
         questions,
         image_refs or [],
         search_context,
         use_vision=ai_cfg.enable_vision and bool(image_refs),
+        search_cfg=search_cfg,
     )
 
     for i in range(quiz_cfg.retry_count):
         logging.info(
-            "第 %d/%d 次请求中（%d 题, 超时 %ds, 协议=%s, 思考=%s/%s, 流式=%s）",
+            "第 %d/%d 次请求中（%d 题, 超时 %ds, 协议=%s, 思考=%s/%s, 流式=%s, 搜索=%s）",
             i + 1, quiz_cfg.retry_count, len(questions),
             quiz_cfg.api_timeout, ai_cfg.api_protocol.value,
             ai_cfg.thinking_effort.value, ai_cfg.thinking_mode.value,
-            ai_cfg.stream_output,
+            ai_cfg.stream_output, search_cfg.mode.value,
         )
         started: float = time.monotonic()
         # 流式增量量大，用节流打印器聚合成整行，避免刷爆控制台与日志
         printer = StreamLogger() if ai_cfg.stream_output else None
         try:
             response = chat_with_llm(
-                messages, ai_cfg=ai_cfg, quiz_cfg=quiz_cfg,
+                messages, ai_cfg=ai_cfg, quiz_cfg=quiz_cfg, search_cfg=search_cfg,
                 on_chunk=printer if printer else None,
             )
             data = parse_json_payload(response)
@@ -117,14 +120,18 @@ def answer_questions_file(
     input_json_path: Path,
     output_json_path: Path,
     image_refs: list[dict[str, Any]] | None = None,
+    *,
     quiz_cfg: QuizConfig | None = None,
     ai_cfg: AIConfig | None = None,
+    search_cfg: SearchConfig | None = None,
 ) -> None:
     """从文件读取题目, 批量请求AI并写入带答案的json"""
     if quiz_cfg is None:
         quiz_cfg = ConfigProvider.get_quiz()
     if ai_cfg is None:
         ai_cfg = ConfigProvider.get_ai()
+    if search_cfg is None:
+        search_cfg = ConfigProvider.get_search()
 
     with input_json_path.open(encoding="utf-8") as f:
         questions: list[dict[str, str]] = json.load(f)
@@ -136,7 +143,9 @@ def answer_questions_file(
             batch_start + 1,
             min(batch_start + quiz_cfg.batch_size, len(questions)),
         )
-        batch_answer: str = answer_questions_batch(batch, image_refs, quiz_cfg=quiz_cfg, ai_cfg=ai_cfg)
+        batch_answer: str = answer_questions_batch(
+            batch, image_refs, quiz_cfg=quiz_cfg, ai_cfg=ai_cfg, search_cfg=search_cfg
+        )
         logging.info("AI批量答案: %s", batch_answer)
         data = json.loads(batch_answer)
         q_map = {}

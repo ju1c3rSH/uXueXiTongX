@@ -20,6 +20,7 @@ system 消息位置、JSON 模式的表达方式都不一样。
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from abc import ABC, abstractmethod
@@ -27,7 +28,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ...config import AIConfig, APIProtocol
+from ...config import AIConfig, APIProtocol, SearchConfig, SearchDialect
+from ._search_tool import (
+    SearchToolSpec,
+    build_search_tool_spec,
+    is_tool_rejection,
+    resolve_dialect,
+)
 
 __all__ = [
     "TextPart",
@@ -119,6 +126,7 @@ class LLMResult:
     content: str
     reasoning: str | None = None
     usage: dict[str, Any] | None = None
+    citations: list[dict] | None = None
 
 
 class LLMError(Exception):
@@ -150,11 +158,16 @@ class LLMProvider(ABC):
     #: 本 Provider 对应的协议
     protocol: APIProtocol = APIProtocol.OPENAI_CHAT
 
-    def __init__(self, ai_cfg: AIConfig, timeout: int = 60) -> None:
+    def __init__(
+        self,
+        ai_cfg: AIConfig,
+        search_cfg: SearchConfig,
+        timeout: int = 60,
+    ) -> None:
         self.cfg = ai_cfg
+        self.search_cfg = search_cfg
         self.timeout = timeout
 
-    @abstractmethod
     def complete(
         self, messages: list[Message], on_chunk: ChunkCallback | None = None
     ) -> LLMResult:
@@ -163,6 +176,43 @@ class LLMProvider(ABC):
         :param messages: 中立消息列表
         :param on_chunk: 流式增量回调；传 ``None`` 则走非流式路径
         """
+        spec = self._search_spec()
+        try:
+            return self._complete(messages, on_chunk, spec)
+        except LLMRequestError as e:
+            if spec is None or not is_tool_rejection(e):
+                raise
+            logging.warning(
+                "AI 内嵌搜索工具被服务端拒绝（%s），已降级为不带搜索工具的请求",
+                str(e)[:200],
+            )
+            return self._complete(messages, on_chunk, None)
+
+    @abstractmethod
+    def _complete(
+        self,
+        messages: list[Message],
+        on_chunk: ChunkCallback | None,
+        spec: SearchToolSpec | None,
+    ) -> LLMResult:
+        """按给定的搜索工具声明完成一次补全"""
+
+    def _search_spec(self) -> SearchToolSpec | None:
+        if not self.search_cfg.native_enabled:
+            return None
+        dialect = resolve_dialect(self.search_cfg, self.cfg.base_url, self.cfg.model)
+        if dialect is SearchDialect.NONE:
+            logging.warning("AI 内嵌搜索：无法识别端点方言，已跳过")
+            return None
+        spec = build_search_tool_spec(dialect, self.protocol, self.search_cfg.max_uses)
+        if spec is None:
+            logging.warning(
+                "AI 内嵌搜索：%s 方言不支持当前协议 %s，已跳过",
+                dialect.value,
+                self.protocol.value,
+            )
+            return None
+        return spec
 
     @abstractmethod
     def test_connection(self) -> str:

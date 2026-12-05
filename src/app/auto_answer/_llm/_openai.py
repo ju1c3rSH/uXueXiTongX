@@ -36,8 +36,12 @@ from ._base import (
     text_of,
 )
 from ._effort import ThinkingPlan, resolve_thinking_plan, to_openai_effort
+from ._search_tool import SearchToolSpec
 
 __all__ = ["OpenAIChatProvider", "OpenAIResponsesProvider", "build_openai_client"]
+
+#: 联网搜索工具回环的最大轮次
+_MAX_TOOL_ROUNDS: int = 3
 
 
 def build_openai_client(cfg: AIConfig) -> OpenAI:
@@ -129,6 +133,90 @@ def _extract_reasoning_from_output(output: Any) -> str | None:
     return "\n".join(chunks) if chunks else None
 
 
+def _accumulate_tool_calls(
+    accumulator: dict[int, dict[str, str]], tool_calls: Any
+) -> None:
+    for call in tool_calls or []:
+        index = getattr(call, "index", 0) or 0
+        entry = accumulator.setdefault(index, {"id": "", "name": "", "arguments": ""})
+        if getattr(call, "id", None):
+            entry["id"] = str(call.id)
+        function = getattr(call, "function", None)
+        if function is None:
+            continue
+        if getattr(function, "name", None):
+            entry["name"] = str(function.name)
+        if getattr(function, "arguments", None):
+            entry["arguments"] += str(function.arguments)
+
+
+def _tool_reply_from_accumulator(
+    accumulator: dict[int, dict[str, str]]
+) -> dict[str, Any] | None:
+    for entry in accumulator.values():
+        if entry["name"] != "$web_search" or not entry["arguments"]:
+            continue
+        return {
+            "role": "tool",
+            "tool_call_id": entry["id"],
+            "content": entry["arguments"],
+        }
+    return None
+
+
+def _tool_reply_from_message(message: Any) -> dict[str, Any] | None:
+    for call in getattr(message, "tool_calls", None) or []:
+        function = getattr(call, "function", None)
+        if function is None or getattr(function, "name", "") != "$web_search":
+            continue
+        arguments = getattr(function, "arguments", "") or ""
+        if not arguments:
+            continue
+        return {
+            "role": "tool",
+            "tool_call_id": getattr(call, "id", "") or "",
+            "content": arguments,
+        }
+    return None
+
+
+def _chat_citations(message: Any) -> list[dict[str, str]] | None:
+    citations: list[dict[str, str]] = []
+    for annotation in getattr(message, "annotations", None) or []:
+        data = getattr(annotation, "url_citation", None)
+        if data is None and isinstance(annotation, dict):
+            data = annotation.get("url_citation")
+        if data is None:
+            continue
+        url = data.get("url") if isinstance(data, dict) else getattr(data, "url", None)
+        title = data.get("title") if isinstance(data, dict) else getattr(data, "title", None)
+        citations.append({"url": url or "", "title": title or ""})
+    for step in getattr(message, "server_tool_calls", None) or []:
+        for call in getattr(step, "calls", None) or []:
+            for source in getattr(call, "sources", None) or []:
+                citations.append({
+                    "url": str(getattr(source, "url", "") or ""),
+                    "title": str(getattr(source, "title", "") or ""),
+                })
+    return citations or None
+
+
+def _responses_citations(response: Any) -> list[dict[str, str]] | None:
+    citations: list[dict[str, str]] = []
+    for item in getattr(response, "output", None) or []:
+        if getattr(item, "type", "") != "message":
+            continue
+        for block in getattr(item, "content", None) or []:
+            for annotation in getattr(block, "annotations", None) or []:
+                if getattr(annotation, "type", "") != "url_citation":
+                    continue
+                citations.append({
+                    "url": str(getattr(annotation, "url", "") or ""),
+                    "title": str(getattr(annotation, "title", "") or ""),
+                })
+    return citations or None
+
+
 class OpenAIChatProvider(LLMProvider):
     """OpenAI Chat Completions 协议"""
 
@@ -146,17 +234,23 @@ class OpenAIChatProvider(LLMProvider):
             manual_budget=not self.cfg.auto_budget,
         )
 
-    def _request_kwargs(self, messages: list[Message]) -> dict[str, Any]:
+    def _request_kwargs(
+        self, messages: list[Message], spec: SearchToolSpec | None = None
+    ) -> dict[str, Any]:
         cfg = self.cfg
         kwargs: dict[str, Any] = dict(
             model=cfg.model,
             messages=_to_chat_messages(messages),
             timeout=self.timeout,
-            response_format={"type": "json_object"},
             # 必须设 max_tokens，否则高档推理的超长思维链会触发 api_timeout
             max_tokens=cfg.max_tokens,
         )
-        if cfg.enable_thinking:
+        if spec is None or not spec.drops_response_format:
+            kwargs["response_format"] = {"type": "json_object"}
+        thinking_off = spec is not None and spec.requires_thinking_off
+        if thinking_off:
+            logging.warning("该端点的联网搜索工具要求关闭思考，本次请求不下发思考参数")
+        if cfg.enable_thinking and not thinking_off:
             effort = to_openai_effort(cfg.thinking_effort)
             if effort:
                 kwargs["reasoning_effort"] = effort
@@ -171,39 +265,102 @@ class OpenAIChatProvider(LLMProvider):
                 kwargs["extra_body"] = {"thinking": thinking}
         else:
             kwargs["temperature"] = cfg.temperature
+        if spec is not None:
+            if spec.tools:
+                kwargs["tools"] = spec.tools
+            if spec.extra_body:
+                extra_body: dict[str, Any] = dict(kwargs.get("extra_body") or {})
+                extra_body.update(spec.extra_body)
+                kwargs["extra_body"] = extra_body
         return kwargs
 
-    def complete(
-        self, messages: list[Message], on_chunk: ChunkCallback | None = None
+    def _complete(
+        self,
+        messages: list[Message],
+        on_chunk: ChunkCallback | None,
+        spec: SearchToolSpec | None,
     ) -> LLMResult:
         self._require_credentials()
-        kwargs = self._request_kwargs(messages)
+        kwargs = self._request_kwargs(messages, spec)
 
         if on_chunk is None:
-            completion = self._client().chat.completions.create(**kwargs)
+            return self._complete_blocking(messages, kwargs)
+
+        return self._complete_stream(messages, kwargs, on_chunk)
+
+    def _complete_blocking(
+        self, messages: list[Message], kwargs: dict[str, Any]
+    ) -> LLMResult:
+        chat_messages = list(kwargs["messages"])
+        last_content = ""
+        for _ in range(_MAX_TOOL_ROUNDS):
+            completion = self._client().chat.completions.create(
+                **{**kwargs, "messages": chat_messages}
+            )
             logging.info("Input Messages: %s", messages)
             message = completion.choices[0].message
             reasoning = getattr(message, "reasoning_content", None)
             if reasoning:
                 logging.info("Reasoning Content: %s", reasoning)
             content = message.content
+            if content:
+                last_content = content
+            tool_reply = _tool_reply_from_message(message)
+            if tool_reply is not None:
+                chat_messages = [*chat_messages, tool_reply]
+                continue
             if not content:
                 raise LLMResponseError("AI returned empty content")
-            return LLMResult(content=content, reasoning=reasoning)
-
-        return self._complete_stream(messages, kwargs, on_chunk)
+            return LLMResult(
+                content=content,
+                reasoning=reasoning,
+                citations=_chat_citations(message),
+            )
+        logging.warning("联网搜索工具回环未收敛，使用最后一次返回的内容")
+        if not last_content:
+            raise LLMResponseError("AI returned empty content")
+        return LLMResult(content=last_content)
 
     def _complete_stream(
         self, messages: list[Message], kwargs: dict[str, Any], on_chunk: ChunkCallback
     ) -> LLMResult:
         """流式请求：实时吐出思考与回答增量"""
-        kwargs["stream"] = True
         deadline = self._stream_deadline()
+        chat_messages = list(kwargs["messages"])
+        last_text = ""
+        logging.info("Input Messages: %s", messages)
+        for _ in range(_MAX_TOOL_ROUNDS):
+            content_parts, reasoning_parts, tool_reply = self._stream_once(
+                chat_messages, kwargs, on_chunk, deadline
+            )
+            text = "".join(content_parts)
+            if text:
+                last_text = text
+            if tool_reply is not None:
+                chat_messages = [*chat_messages, tool_reply]
+                continue
+            if not text:
+                raise LLMResponseError("AI returned empty content")
+            return LLMResult(content=text, reasoning="".join(reasoning_parts) or None)
+        logging.warning("联网搜索工具回环未收敛，使用最后一次返回的内容")
+        if not last_text:
+            raise LLMResponseError("AI returned empty content")
+        return LLMResult(content=last_text)
+
+    def _stream_once(
+        self,
+        chat_messages: list[dict[str, Any]],
+        kwargs: dict[str, Any],
+        on_chunk: ChunkCallback,
+        deadline: float,
+    ) -> tuple[list[str], list[str], dict[str, Any] | None]:
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
+        tool_calls: dict[int, dict[str, str]] = {}
 
-        logging.info("Input Messages: %s", messages)
-        stream = self._client().chat.completions.create(**kwargs)
+        stream = self._client().chat.completions.create(
+            **{**kwargs, "messages": chat_messages, "stream": True}
+        )
         for chunk in stream:
             if time.monotonic() > deadline:
                 raise LLMRequestError(
@@ -220,11 +377,13 @@ class OpenAIChatProvider(LLMProvider):
             if content:
                 content_parts.append(content)
                 on_chunk(STREAM_CONTENT, content)
+            _accumulate_tool_calls(tool_calls, getattr(delta, "tool_calls", None))
 
-        text = "".join(content_parts)
-        if not text:
-            raise LLMResponseError("AI returned empty content")
-        return LLMResult(content=text, reasoning="".join(reasoning_parts) or None)
+        return (
+            content_parts,
+            reasoning_parts,
+            _tool_reply_from_accumulator(tool_calls),
+        )
 
     def test_connection(self) -> str:
         self._require_credentials()
@@ -257,30 +416,39 @@ class OpenAIResponsesProvider(LLMProvider):
     def _client(self) -> OpenAI:
         return build_openai_client(self.cfg)
 
-    def _request_kwargs(self, messages: list[Message]) -> dict[str, Any]:
+    def _request_kwargs(
+        self, messages: list[Message], spec: SearchToolSpec | None = None
+    ) -> dict[str, Any]:
         cfg = self.cfg
         kwargs: dict[str, Any] = dict(
             model=cfg.model,
             input=_to_responses_input(messages),
             timeout=self.timeout,
-            # Responses 的结构化输出参数在 text.format，而不是 response_format
-            text={"format": {"type": "json_object"}},
             # Responses 里输出上限叫 max_output_tokens
             max_output_tokens=cfg.max_tokens,
         )
-        if cfg.enable_thinking:
+        if spec is None or not spec.drops_text_format:
+            # Responses 的结构化输出参数在 text.format，而不是 response_format
+            kwargs["text"] = {"format": {"type": "json_object"}}
+        thinking_off = spec is not None and spec.requires_thinking_off
+        if cfg.enable_thinking and not thinking_off:
             effort = to_openai_effort(cfg.thinking_effort)
             if effort:
                 kwargs["reasoning"] = {"effort": effort}
         else:
             kwargs["temperature"] = cfg.temperature
+        if spec is not None and spec.tools:
+            kwargs["tools"] = spec.tools
         return kwargs
 
-    def complete(
-        self, messages: list[Message], on_chunk: ChunkCallback | None = None
+    def _complete(
+        self,
+        messages: list[Message],
+        on_chunk: ChunkCallback | None,
+        spec: SearchToolSpec | None,
     ) -> LLMResult:
         self._require_credentials()
-        kwargs = self._request_kwargs(messages)
+        kwargs = self._request_kwargs(messages, spec)
 
         if on_chunk is None:
             response = self._client().responses.create(**kwargs)
@@ -291,7 +459,11 @@ class OpenAIResponsesProvider(LLMProvider):
             content = getattr(response, "output_text", None)
             if not content:
                 raise LLMResponseError("AI returned empty content")
-            return LLMResult(content=content, reasoning=reasoning)
+            return LLMResult(
+                content=content,
+                reasoning=reasoning,
+                citations=_responses_citations(response),
+            )
 
         return self._complete_stream(messages, kwargs, on_chunk)
 

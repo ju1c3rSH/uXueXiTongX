@@ -5,18 +5,19 @@ import time
 
 from ddgs import DDGS
 
+from ..config import SearchConfig
 from ._search_cleaner import CleanerConfig, SearchItem, build_context
 
-__all__ = ["search_for_questions", "collect_search_results", "build_cleaner_config"]
+__all__ = ["collect_search_context", "collect_search_results", "build_cleaner_config"]
 
 
-def build_cleaner_config(course_config: dict) -> CleanerConfig:
-    """从配置段构造清洗参数"""
+def build_cleaner_config(cfg: SearchConfig) -> CleanerConfig:
+    """从搜索配置构造清洗参数"""
     return CleanerConfig(
-        body_max_chars=int(course_config.get("search_body_max_chars", 200)),
-        context_max_chars=int(course_config.get("search_context_max_chars", 2000)),
-        max_items=int(course_config.get("search_max_items", 10)),
-        dedup_threshold=float(course_config.get("search_dedup_threshold", 0.8)),
+        body_max_chars=cfg.body_max_chars,
+        context_max_chars=cfg.context_max_chars,
+        max_items=cfg.max_items,
+        dedup_threshold=cfg.dedup_threshold,
     )
 
 
@@ -54,18 +55,14 @@ def collect_search_results(
     return items
 
 
-def search_for_questions(
-    questions: list[dict],
-    max_results: int = 3,
-    config: CleanerConfig | None = None,
-) -> str:
+def collect_search_context(questions: list[dict], cfg: SearchConfig) -> str:
     """为题目搜索相关参考资料, 返回清洗排版后的紧凑上下文"""
-    items = collect_search_results(questions, max_results)
+    items = collect_search_results(questions, cfg.max_results)
     if not items:
         logging.info("搜索未获得任何结果")
         return ""
 
-    context, stats = build_context(items, config)
+    context, stats = build_context(items, build_cleaner_config(cfg))
     logging.info(
         "搜索上下文: 原始 %d 字符 → 清洗后 %d 字符（节省 %.0f%%），"
         "结果 %d 条 → 保留 %d 条（去重 %d 条）",

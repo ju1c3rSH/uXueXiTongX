@@ -34,19 +34,32 @@ user_cookies = ""
 restore_cookies = true
 force_speed = false
 speed = 2.0
+# 兼容镜像: 实际搜索配置见 [search] 段的 mode 字段
 enable_search = true
-search_max_results = 8
-# 搜索上下文清洗参数(降低进提示词的 token 消耗)
-search_body_max_chars = 200
-search_context_max_chars = 2000
-search_max_items = 10
-# 正文相似度超过该值视为重复(0~1), 越大越严格
-search_dedup_threshold = 0.8
 mute_video = true
 skip_non_video = false
 poll_interval_ms = 100
 poll_max_retry = 50
 continue_after_completion = false
+
+
+[search]
+# 搜索通道: off(关闭) | engine(搜索引擎) | ai_native(AI 内嵌搜索) | both(两者都用)
+mode = "engine"
+# AI 内嵌搜索的端点方言: auto(自动识别) | deepseek | openai | anthropic | kimi | bailian
+dialect = "auto"
+# AI 内嵌搜索的单次请求最大搜索次数
+max_uses = 5
+# 搜索引擎通道: 每题抓取条数
+max_results = 8
+# 搜索引擎通道: 单条正文上限(字符)
+body_max_chars = 200
+# 搜索引擎通道: 上下文总上限(字符)
+context_max_chars = 2000
+# 搜索引擎通道: 最大条数
+max_items = 10
+# 搜索引擎通道: 正文相似度超过该值视为重复(0~1), 越大越严格
+dedup_threshold = 0.8
 
 
 [quiz]

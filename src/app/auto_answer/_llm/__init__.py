@@ -14,7 +14,15 @@ anthropic     :class:`AnthropicProvider`   ``/v1/messages``
 配置层、GUI 层、答题管线都不需要改动。
 """
 
-from ...config import AIConfig, APIProtocol, ThinkingEffort, ThinkingMode
+from ...config import (
+    AIConfig,
+    APIProtocol,
+    SearchConfig,
+    SearchDialect,
+    SearchMode,
+    ThinkingEffort,
+    ThinkingMode,
+)
 from ._anthropic import ANTHROPIC_VERSION, AnthropicAPIError, AnthropicProvider
 from ._base import (
     STREAM_CONTENT,
@@ -43,6 +51,7 @@ from ._openai import (
     OpenAIResponsesProvider,
     build_openai_client,
 )
+from ._search_tool import SearchToolSpec
 from ._stream_logger import (
     DEFAULT_FLUSH_INTERVAL,
     STREAM_LOGGER_NAME,
@@ -83,6 +92,10 @@ __all__ = [
     "ThinkingEffort",
     "ThinkingMode",
     "AIConfig",
+    "SearchConfig",
+    "SearchMode",
+    "SearchDialect",
+    "SearchToolSpec",
 ]
 
 
@@ -94,14 +107,19 @@ PROVIDERS: dict[APIProtocol, type[LLMProvider]] = {
 }
 
 
-def build_provider(ai_cfg: AIConfig, timeout: int = 60) -> LLMProvider:
+def build_provider(
+    ai_cfg: AIConfig,
+    search_cfg: SearchConfig,
+    timeout: int = 60,
+) -> LLMProvider:
     """按配置里的协议构造对应的 Provider
 
     :param ai_cfg: 类型化的 AI 配置
+    :param search_cfg: 类型化的搜索配置
     :param timeout: 单次请求超时（秒）
     :raises LLMRequestError: 协议不受支持时
     """
     provider_cls = PROVIDERS.get(ai_cfg.api_protocol)
     if provider_cls is None:
         raise LLMRequestError(f"不支持的 API 协议: {ai_cfg.api_protocol}")
-    return provider_cls(ai_cfg, timeout)
+    return provider_cls(ai_cfg, search_cfg, timeout)

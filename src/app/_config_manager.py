@@ -28,7 +28,7 @@ class Configuration:
         if not ai_cfg.model:
             return False, "Model is empty"
         try:
-            provider = build_provider(ai_cfg, timeout=15)
+            provider = build_provider(ai_cfg, ConfigProvider.get_search(), timeout=15)
             return True, provider.test_connection()
         except Exception as e:
             return False, str(e)[:200]

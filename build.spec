@@ -46,6 +46,7 @@ a = Analysis(
     hiddenimports=[
         "app",
         "app.utils",
+        "app.config._search_config",
         "app._config_manager",
         "app._driver_manager",
         "app.auto_answer",
@@ -61,6 +62,7 @@ a = Analysis(
         "app.auto_answer._llm._openai",
         "app.auto_answer._llm._anthropic",
         "app.auto_answer._llm._stream_logger",
+        "app.auto_answer._llm._search_tool",
         "app.auto_answer._search_cleaner",
         "app.auto_answer._extract_html",
         "app.auto_answer._web_search",

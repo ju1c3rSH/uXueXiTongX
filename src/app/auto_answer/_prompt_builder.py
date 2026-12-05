@@ -9,6 +9,7 @@ from typing import Any
 
 from PIL import Image
 
+from ..config import SearchConfig
 from ._llm import ImagePart, Message, TextPart
 
 
@@ -44,7 +45,9 @@ def build_user_prompt(
     return "".join(lines)
 
 
-def build_system_prompt(search_context: str = "") -> str:
+def build_system_prompt(
+    search_context: str = "", search_cfg: SearchConfig | None = None
+) -> str:
     prompt = (
         "## Role\n"
         "You are a professional exam assistant. Reason step by step internally, "
@@ -66,6 +69,14 @@ def build_system_prompt(search_context: str = "") -> str:
         "- Multi-choice: concatenated letters e.g. \"ACD\"\n"
         "- True/False: \"对\" or \"错\"\n"
     )
+    if search_cfg is not None and search_cfg.native_enabled:
+        prompt += (
+            "\n\n## Web Search\n"
+            "Use the available web search tool to verify facts that may be "
+            "outdated or uncertain before answering.\n"
+            "Output the JSON answer only - do not insert citation markers "
+            "such as [1]."
+        )
     if search_context:
         prompt += f"\n\nReference materials:\n{search_context}"
     return prompt
@@ -134,6 +145,7 @@ def build_messages(
     image_refs: list[dict[str, Any]],
     search_context: str = "",
     use_vision: bool = False,
+    search_cfg: SearchConfig | None = None,
 ) -> list[Message]:
     """构造完整的中立消息列表（system + user）
 
@@ -141,8 +153,11 @@ def build_messages(
     :param image_refs: 图片引用（本地路径 + OCR 文本）
     :param search_context: 联网搜索补充的参考资料
     :param use_vision: 是否把图片作为多模态输入
+    :param search_cfg: 搜索配置，决定是否引导模型使用联网搜索
     """
-    system_message = Message.text("system", build_system_prompt(search_context))
+    system_message = Message.text(
+        "system", build_system_prompt(search_context, search_cfg)
+    )
 
     if use_vision and image_refs:
         return [system_message, build_vision_message(questions, image_refs)]

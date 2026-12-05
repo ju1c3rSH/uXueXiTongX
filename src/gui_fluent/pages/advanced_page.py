@@ -4,11 +4,12 @@ import shutil
 from PyQt5.QtCore import Qt, QLocale
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton
 from PyQt5.QtGui import QFont
-from qfluentwidgets import ScrollArea, LineEdit, SpinBox, SettingCard
+from qfluentwidgets import ScrollArea, ComboBox, LineEdit, SpinBox, SettingCard
 from qfluentwidgets import SettingCardGroup, SwitchSettingCard, InfoBar, MessageBox
 from qfluentwidgets import FluentIcon as FIF
 
 from app import TaskManager
+from app.config import ConfigProvider
 from app.utils import global_config, save_config, init_config, static_path, writable_path
 from ..i18n import tr
 
@@ -21,6 +22,32 @@ _THINKING_NOTE = (
 
 
 class AdvancedPage(ScrollArea):
+    #: (配置值, i18n key)
+    SEARCH_MODE_ITEMS: list[tuple[str, str]] = [
+        ("off", "Search Off"),
+        ("engine", "Search Engine"),
+        ("ai_native", "AI Native Search"),
+        ("both", "Both Search Modes"),
+    ]
+
+    SEARCH_DIALECT_ITEMS: list[tuple[str, str]] = [
+        ("auto", "Auto Detect"),
+        ("deepseek", "DeepSeek"),
+        ("openai", "OpenAI"),
+        ("anthropic", "Anthropic"),
+        ("kimi", "Kimi"),
+        ("bailian", "Bailian"),
+    ]
+
+    SEARCH_MODE_HINTS: dict[str, str] = {
+        "off": "Hint: Search is disabled.",
+        "engine": "Hint: Search engine results are cleaned and compressed to save tokens.",
+        "ai_native": "Hint: The model searches on the server side. Search calls may be billed "
+                     "by the provider; set API Timeout to at least 90 seconds.",
+        "both": "Hint: Both channels are used - engine results enter the prompt and the model "
+                "also searches server-side.",
+    }
+
     def __init__(self, backend: TaskManager, parent=None):
         super().__init__(parent)
         self.backend = backend
@@ -29,6 +56,8 @@ class AdvancedPage(ScrollArea):
     def _setup_ui(self):
         # 每次重建都重置，避免 reset 后残留已销毁控件的引用导致重译打到孤儿控件上
         self._spin_labels: list = []  # (QLabel, i18n key) 用于语言切换时重译
+        self._spin_labels_by_widget: dict = {}
+        self._combo_widgets: list = []  # (ComboBox, items) 用于语言切换时重填
         view = QWidget()
         layout = QVBoxLayout(view)
         layout.setContentsMargins(36, 24, 36, 24)
@@ -105,21 +134,43 @@ class AdvancedPage(ScrollArea):
         self._search_desc.setStyleSheet("color: #888; font-size: 12px;")
         layout.addWidget(self._search_desc)
 
-        ac = global_config.get("auto_course", {})
+        sc = ConfigProvider.get_search()
+
+        self.lbl_search_mode = QLabel(tr("Search Mode"))
+        self.lbl_search_mode.setStyleSheet("font-size: 14px;")
+        layout.addWidget(self.lbl_search_mode)
+        self._search_mode = ComboBox()
+        self._fill_combo(self._search_mode, self.SEARCH_MODE_ITEMS, sc.mode.value)
+        self._combo_widgets.append((self._search_mode, self.SEARCH_MODE_ITEMS))
+        layout.addWidget(self._search_mode)
+
+        self._search_mode_hint = QLabel("")
+        self._search_mode_hint.setStyleSheet("color: #888; font-size: 12px;")
+        layout.addWidget(self._search_mode_hint)
+
+        self.lbl_search_dialect = QLabel(tr("Search Dialect"))
+        self.lbl_search_dialect.setStyleSheet("font-size: 14px;")
+        layout.addWidget(self.lbl_search_dialect)
+        self._search_dialect = ComboBox()
+        self._fill_combo(self._search_dialect, self.SEARCH_DIALECT_ITEMS, sc.dialect.value)
+        self._combo_widgets.append((self._search_dialect, self.SEARCH_DIALECT_ITEMS))
+        layout.addWidget(self._search_dialect)
+
+        self._search_uses = self._spin_row(
+            layout, tr("Max Searches"), sc.max_uses, 1, 20,
+        )
         self._search_body = self._spin_row(
-            layout, tr("Body Limit (chars)"),
-            ac.get("search_body_max_chars", 200), 50, 2000,
+            layout, tr("Body Limit (chars)"), sc.body_max_chars, 50, 2000,
         )
         self._search_total = self._spin_row(
-            layout, tr("Context Limit (chars)"),
-            ac.get("search_context_max_chars", 2000), 200, 20000,
+            layout, tr("Context Limit (chars)"), sc.context_max_chars, 200, 20000,
         )
         self._search_items = self._spin_row(
-            layout, tr("Max Items"), ac.get("search_max_items", 10), 1, 50,
+            layout, tr("Max Items"), sc.max_items, 1, 50,
         )
         self._search_thresh = self._spin_row(
             layout, tr("Dedup Threshold (x100)"),
-            int(float(ac.get("search_dedup_threshold", 0.8)) * 100), 50, 100,
+            int(float(sc.dedup_threshold) * 100), 50, 100,
         )
 
         self.lbl_network = QLabel(tr("Network"))
@@ -150,8 +201,11 @@ class AdvancedPage(ScrollArea):
         self._temp.valueChanged.connect(self._auto_save)
         self._max_tok.valueChanged.connect(self._auto_save)
         for w in (self._search_body, self._search_total,
-                  self._search_items, self._search_thresh):
+                  self._search_items, self._search_thresh, self._search_uses):
             w.valueChanged.connect(self._auto_save)
+        self._search_mode.currentIndexChanged.connect(self._sync_search_controls)
+        self._search_mode.currentIndexChanged.connect(self._auto_save)
+        self._search_dialect.currentIndexChanged.connect(self._auto_save)
         # 文本框用 editingFinished（失焦/回车）触发，避免只改这两项就关程序时丢失修改
         self._proxy.editingFinished.connect(self._auto_save)
         self._domains.editingFinished.connect(self._auto_save)
@@ -171,6 +225,7 @@ class AdvancedPage(ScrollArea):
         layout.addStretch()
         self.setWidget(view)
         self.setWidgetResizable(True)
+        self._sync_search_controls()
 
     def _spin_row(self, layout, label, value, lo, hi):
         lbl = QLabel(label)
@@ -184,7 +239,36 @@ class AdvancedPage(ScrollArea):
         sp.setLocale(QLocale.c())
         sp.wheelEvent = lambda event: None
         layout.addWidget(sp)
+        self._spin_labels_by_widget[sp] = lbl
         return sp
+
+    def _fill_combo(self, combo: ComboBox, items: list[tuple[str, str]], current: str) -> None:
+        combo.blockSignals(True)
+        combo.clear()
+        for value, key in items:
+            combo.addItem(tr(key), userData=value)
+        index = combo.findData(current)
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.blockSignals(False)
+
+    def _enable_spin(self, spin: SpinBox, enabled: bool) -> None:
+        spin.setEnabled(enabled)
+        label = self._spin_labels_by_widget.get(spin)
+        if label is not None:
+            label.setEnabled(enabled)
+
+    def _sync_search_controls(self) -> None:
+        mode = str(self._search_mode.currentData())
+        native = mode in ("ai_native", "both")
+        engine = mode in ("engine", "both")
+
+        self.lbl_search_dialect.setEnabled(native)
+        self._search_dialect.setEnabled(native)
+        self._enable_spin(self._search_uses, native)
+        for spin in (self._search_body, self._search_total,
+                     self._search_items, self._search_thresh):
+            self._enable_spin(spin, engine)
+        self._search_mode_hint.setText(tr(self.SEARCH_MODE_HINTS.get(mode, "")))
 
     def _auto_save(self):
         q = global_config.setdefault("quiz", {})
@@ -196,11 +280,18 @@ class AdvancedPage(ScrollArea):
         ac["poll_interval_ms"] = self._poll.value()
         ac["poll_max_retry"] = self._retry_max.value()
         ac["continue_after_completion"] = self.sw_continue.isChecked()
+        search = global_config.setdefault("search", {})
+        mode = str(self._search_mode.currentData())
+        search["mode"] = mode
+        search["dialect"] = str(self._search_dialect.currentData())
+        search["max_uses"] = self._search_uses.value()
         # 搜索上下文清洗参数：控制进提示词的资料体量与去重严格程度
-        ac["search_body_max_chars"] = self._search_body.value()
-        ac["search_context_max_chars"] = self._search_total.value()
-        ac["search_max_items"] = self._search_items.value()
-        ac["search_dedup_threshold"] = self._search_thresh.value() / 100.0
+        search["body_max_chars"] = self._search_body.value()
+        search["context_max_chars"] = self._search_total.value()
+        search["max_items"] = self._search_items.value()
+        search["dedup_threshold"] = self._search_thresh.value() / 100.0
+        # 兼容镜像：旧版本只认 auto_course.enable_search
+        ac["enable_search"] = mode != "off"
 
         oa = global_config.setdefault("openai", {})
         oa["temperature"] = self._temp.value() / 100.0
@@ -250,6 +341,11 @@ class AdvancedPage(ScrollArea):
         self._search_desc.setText(
             tr("Web search results are cleaned and compressed to save tokens.")
         )
+        self.lbl_search_mode.setText(tr("Search Mode"))
+        self.lbl_search_dialect.setText(tr("Search Dialect"))
+        for combo, items in self._combo_widgets:
+            self._fill_combo(combo, items, str(combo.currentData()))
+        self._sync_search_controls()
         self.lbl_network.setText(tr("Network"))
         self.lbl_proxy.setText(tr("HTTP Proxy"))
         self.lbl_domains.setText(tr("Fallback Domains (comma-separated)"))
