@@ -1,4 +1,5 @@
 config.toml
+config/config.json
 data
 dist
 traffic
