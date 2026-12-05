@@ -40,7 +40,11 @@ if ($feats -notmatch '^\d+$') {
 $ErrorActionPreference = $savedEAP
 $version = "1.$feats.$total"
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-[System.IO.File]::WriteAllText((Resolve-Path "src/resources/version.txt"), $version, $utf8NoBom)
+$versionFile = Join-Path (Resolve-Path "src/resources") "version.txt"
+if (-not (Test-Path $versionFile)) {
+    New-Item -ItemType File -Path $versionFile -Force | Out-Null
+}
+[System.IO.File]::WriteAllText($versionFile, $version, $utf8NoBom)
 
 Write-Host "Building uXueXiTongX v$version ..." -ForegroundColor Cyan
 Write-Host "Log: $logFile" -ForegroundColor DarkGray

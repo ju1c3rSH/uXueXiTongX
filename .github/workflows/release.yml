@@ -1,0 +1,89 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish, e.g. v1.17.206"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+    steps:
+      - name: Resolve tag
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{github.event_name}" -eq "workflow_dispatch") {
+            $tag = "${{inputs.tag}"
+          } else {
+            $tag = "${{github.ref_name}"
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{steps.meta.outputs.tag}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Check computed version against tag
+        shell: pwsh
+        run: |
+          $feats = (git rev-list --count --grep "^feat" HEAD).Trim()
+          $total = (git rev-list --count HEAD).Trim()
+          $version = "1.$feats.$total"
+          $tag = "${{steps.meta.outputs.tag}"
+          if ($tag -ne "v$version") {
+            Write-Host "::warning::tag $tag does not match the computed version v$version"
+          }
+          Write-Host "Building tag $tag (computed version $version)"
+
+      - name: Build with PyInstaller
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Package
+        shell: pwsh
+        run: |
+          tar -a -c -f "uXueXiTongX-${{steps.meta.outputs.tag}.zip" -C dist uXueXiTongX
+          Get-Item "uXueXiTongX-${{steps.meta.outputs.tag}.zip" | Select-Object Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uXueXiTongX-${{steps.meta.outputs.tag}
+          path: uXueXiTongX-${{steps.meta.outputs.tag}.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{secrets.GITHUB_TOKEN}
+          TAG: ${{steps.meta.outputs.tag}
+        run: |
+          $archive = "uXueXiTongX-$env:TAG.zip"
+          $notes = "RELEASE_NOTES_$env:TAG.md"
+          if (Test-Path $notes) {
+            gh release create "$env:TAG" $archive --title "uXueXiTongX $env:TAG" --notes-file $notes --verify-tag
+          } else {
+            gh release create "$env:TAG" $archive --title "uXueXiTongX $env:TAG" --generate-notes --verify-tag
+          }

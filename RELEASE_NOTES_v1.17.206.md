@@ -1,4 +1,4 @@
-## v1.17.205 (2026-12-05)
+## v1.17.206 (2026-12-05)
 
 ### 新功能
 - llm: 引入 provider 适配层，统一 OpenAI Chat Completions / OpenAI Responses / Anthropic Messages 三种协议的调用、思考强度与流式输出
@@ -20,10 +20,11 @@
 - chore: 停止跟踪 qfluentwidgets 运行时生成的 config/config.json
 - chore: 新增 Linux 启动脚本 launch.sh
 - chore: 清理源码中冗余注释
+- ci: 新增 GitHub Actions 工作流，推送 tag 后自动构建并发布 Release
 
 ### 文档
 - README 与 README_EN 更新；新增英文 README、推广素材与 GitHub issue 模板
 
 ---
 
-**完整变更历史:** [v1.13.178...v1.17.205](https://github.com/ju1c3rSH/uXueXiTongX/compare/v1.13.178...v1.17.205)
+**完整变更历史:** [v1.13.178...v1.17.206](https://github.com/ju1c3rSH/uXueXiTongX/compare/v1.13.178...v1.17.206)
