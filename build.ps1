@@ -17,28 +17,46 @@ if (-not (Test-Path "data\log")) {
 }
 $logFile = (Resolve-Path "data\log").Path + "\build_$timestamp.log"
 
-# 计算版本号——临时切换 ErrorAction 避免外部命令输出捕获异常
+# 计算版本号——优先用仓库内的统一实现 .github/scripts/compute_version.py，
+# 保证与 CI（ci.yml / release.yml）算出的版本完全一致；
+# 脚本缺失或执行失败时回退到内联的 git 计数逻辑。
 $savedEAP = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 
-$rawTotal = git rev-list --count HEAD 2>$null
-$total = ($rawTotal | Select-Object -First 1).Trim()
-if ($total -notmatch '^\d+$') {
-    Write-Host "Warning: git rev-list --count HEAD returned '$rawTotal', fallback to git log" -ForegroundColor Yellow
-    $total = (git log --oneline 2>$null | Measure-Object | Select-Object -ExpandProperty Count)
-    if (-not $total) { $total = "0" }
+$version = $null
+$versionScript = ".github\scripts\compute_version.py"
+if (Test-Path $versionScript) {
+    $rawVersion = python $versionScript 2>$null
+    if ($rawVersion) {
+        $candidate = ($rawVersion | Select-Object -First 1).Trim()
+        if ($candidate -match '^\d+\.\d+\.\d+$') {
+            $version = $candidate
+        } else {
+            Write-Host "Warning: compute_version.py returned '$candidate', fallback to inline git counting" -ForegroundColor Yellow
+        }
+    }
 }
 
-$rawFeats = git rev-list --count --grep "^feat" HEAD 2>$null
-$feats = ($rawFeats | Select-Object -First 1).Trim()
-if ($feats -notmatch '^\d+$') {
-    Write-Host "Warning: git rev-list --count --grep returned '$rawFeats', fallback to git log" -ForegroundColor Yellow
-    $feats = (git log --oneline --grep "^feat" 2>$null | Measure-Object | Select-Object -ExpandProperty Count)
-    if (-not $feats) { $feats = "0" }
+if (-not $version) {
+    $rawTotal = git rev-list --count HEAD 2>$null
+    $total = ($rawTotal | Select-Object -First 1).Trim()
+    if ($total -notmatch '^\d+$') {
+        Write-Host "Warning: git rev-list --count HEAD returned '$rawTotal', fallback to git log" -ForegroundColor Yellow
+        $total = (git log --oneline 2>$null | Measure-Object | Select-Object -ExpandProperty Count)
+        if (-not $total) { $total = "0" }
+    }
+
+    $rawFeats = git rev-list --count --grep "^feat" HEAD 2>$null
+    $feats = ($rawFeats | Select-Object -First 1).Trim()
+    if ($feats -notmatch '^\d+$') {
+        Write-Host "Warning: git rev-list --count --grep returned '$rawFeats', fallback to git log" -ForegroundColor Yellow
+        $feats = (git log --oneline --grep "^feat" 2>$null | Measure-Object | Select-Object -ExpandProperty Count)
+        if (-not $feats) { $feats = "0" }
+    }
+    $version = "1.$feats.$total"
 }
 
 $ErrorActionPreference = $savedEAP
-$version = "1.$feats.$total"
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $versionFile = Join-Path (Resolve-Path "src/resources") "version.txt"
 if (-not (Test-Path $versionFile)) {

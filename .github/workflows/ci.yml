@@ -9,10 +9,21 @@ on:
       - master
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+
 jobs:
   smoke:
     name: Import and spec check
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,7 +33,9 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
 
       - name: Install dependencies
         run: |
@@ -32,12 +45,29 @@ jobs:
       - name: Compile the packaging spec
         run: python -m py_compile build.spec
 
+      - name: Compile the CI helper scripts
+        run: python -m py_compile .github/scripts/compute_version.py .github/scripts/gen_release_notes.py
+
       - name: Import smoke test
         run: |
           python -c "import sys; sys.path.insert(0, 'src'); import app.auto_answer, app.config, app._config_manager; print('imports ok')"
 
       - name: Compute the version
+        id: version
+        shell: pwsh
         run: |
-          $feats = (git rev-list --count --grep "^feat" HEAD).Trim()
-          $total = (git rev-list --count HEAD).Trim()
-          Write-Host "version 1.$feats.$total"
+          $version = (python .github/scripts/compute_version.py).Trim()
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "version $version"
+
+      - name: Check release notes for the current version
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $file = "RELEASE_NOTES_v$env:VERSION.md"
+          if (Test-Path $file) {
+            Write-Host "已存在 $file"
+          } else {
+            Write-Host "::notice::尚未撰写 $file；发布时将按提交记录自动生成 Release Notes"
+          }

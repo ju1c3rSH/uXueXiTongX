@@ -7,83 +7,163 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build and publish, e.g. v1.17.206"
+        description: "已推送到远端的 tag，例如 v1.18.209（用于重跑失败的发布）"
         required: true
 
 permissions:
   contents: write
 
+# 同一分支/tag 上的发布串行执行，避免两个 run 同时写同一个 Release
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+
 jobs:
   release:
     name: Build and publish
     runs-on: windows-latest
+    timeout-minutes: 90
+
     steps:
       - name: Resolve tag
         id: meta
         shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if ("${{github.event_name}" -eq "workflow_dispatch") {
-            $tag = "${{inputs.tag}"
+          if ("$env:EVENT_NAME" -eq "workflow_dispatch") {
+            $tag = $env:INPUT_TAG.Trim()
           } else {
-            $tag = "${{github.ref_name}"
+            $tag = $env:REF_NAME.Trim()
+          }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "非法 tag '$tag'，要求形如 v1.18.209"
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Verify tag exists on the remote
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $remote = git ls-remote --tags origin "refs/tags/$env:TAG"
+          if (-not $remote) {
+            throw "远端不存在 tag $env:TAG。发布由 tag 推送触发，请先执行：git push origin $env:TAG"
+          }
 
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{steps.meta.outputs.tag}
+          ref: ${{ steps.meta.outputs.tag }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Check computed version against tag
+      - name: Compute version
         shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          $feats = (git rev-list --count --grep "^feat" HEAD).Trim()
-          $total = (git rev-list --count HEAD).Trim()
-          $version = "1.$feats.$total"
-          $tag = "${{steps.meta.outputs.tag}"
-          if ($tag -ne "v$version") {
-            Write-Host "::warning::tag $tag does not match the computed version v$version"
+          $version = (python .github/scripts/compute_version.py).Trim()
+          "version=$version" >> $env:GITHUB_OUTPUT
+          if ($env:TAG -ne "v$version") {
+            Write-Host "::warning::tag $env:TAG 与按提交历史推导的版本 v$version 不一致。仍按 tag 发布，请确认是否打错 tag。"
+          } else {
+            Write-Host "版本一致: $version"
           }
-          Write-Host "Building tag $tag (computed version $version)"
 
       - name: Build with PyInstaller
         shell: pwsh
-        run: ./build.ps1
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./build.ps1
+
+      - name: Verify build output
+        shell: pwsh
+        run: |
+          $exe = "dist\uXueXiTongX\uXueXiTongX.exe"
+          if (-not (Test-Path $exe)) {
+            throw "构建产物缺失: $exe"
+          }
+          $size = [math]::Round((Get-Item $exe).Length / 1MB, 1)
+          Write-Host "产物: $exe ($size MB)"
 
       - name: Package
         shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          tar -a -c -f "uXueXiTongX-${{steps.meta.outputs.tag}.zip" -C dist uXueXiTongX
-          Get-Item "uXueXiTongX-${{steps.meta.outputs.tag}.zip" | Select-Object Name, Length
+          $archive = "uXueXiTongX-$env:TAG.zip"
+          if (Test-Path $archive) { Remove-Item $archive -Force }
+          tar -a -c -f $archive -C dist uXueXiTongX
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $archive)) {
+            Write-Host "tar 打包失败，回退到 Compress-Archive" -ForegroundColor Yellow
+            Compress-Archive -Path "dist\uXueXiTongX" -DestinationPath $archive -Force
+          }
+          if (-not (Test-Path $archive)) { throw "打包失败，未生成 $archive" }
+          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
+          "$hash  $archive" | Out-File -FilePath "$archive.sha256" -Encoding ascii
+          $size = [math]::Round((Get-Item $archive).Length / 1MB, 1)
+          Write-Host "打包完成: $archive ($size MB)"
+          Write-Host "SHA256: $hash"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: uXueXiTongX-${{steps.meta.outputs.tag}
-          path: uXueXiTongX-${{steps.meta.outputs.tag}.zip
+          name: uXueXiTongX-${{ steps.meta.outputs.tag }}
+          path: |
+            uXueXiTongX-${{ steps.meta.outputs.tag }}.zip
+            uXueXiTongX-${{ steps.meta.outputs.tag }}.zip.sha256
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Resolve release notes
+        id: notes
+        shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $file = "RELEASE_NOTES_$env:TAG.md"
+          if (Test-Path $file) {
+            "source=file" >> $env:GITHUB_OUTPUT
+            "path=$file" >> $env:GITHUB_OUTPUT
+            Write-Host "Release Notes 来源: 仓库内的 $file"
+          } else {
+            python .github/scripts/gen_release_notes.py --tag $env:TAG --output release-notes.md
+            "source=generated" >> $env:GITHUB_OUTPUT
+            "path=release-notes.md" >> $env:GITHUB_OUTPUT
+            Write-Host "Release Notes 来源: 按提交记录自动生成"
+          }
 
       - name: Publish GitHub Release
         shell: pwsh
         env:
-          GH_TOKEN: ${{secrets.GITHUB_TOKEN}
-          TAG: ${{steps.meta.outputs.tag}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          NOTES: ${{ steps.notes.outputs.path }}
         run: |
           $archive = "uXueXiTongX-$env:TAG.zip"
-          $notes = "RELEASE_NOTES_$env:TAG.md"
-          if (Test-Path $notes) {
-            gh release create "$env:TAG" $archive --title "uXueXiTongX $env:TAG" --notes-file $notes --verify-tag
+          $checksum = "$archive.sha256"
+          $title = "uXueXiTongX $env:TAG"
+          gh release view $env:TAG --json tagName *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $env:TAG 已存在，更新附件与说明"
+            gh release upload $env:TAG $archive $checksum --clobber
+            gh release edit $env:TAG --title $title --notes-file $env:NOTES
           } else {
-            gh release create "$env:TAG" $archive --title "uXueXiTongX $env:TAG" --generate-notes --verify-tag
+            gh release create $env:TAG $archive $checksum --title $title --notes-file $env:NOTES --verify-tag
           }
