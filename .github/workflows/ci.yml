@@ -18,6 +18,10 @@ concurrency:
 
 env:
   PYTHON_VERSION: "3.12"
+  # Windows runner 的 Python 默认用 cp1252 输出，打印中文（含 traceback）会直接
+  # UnicodeEncodeError 崩掉，甚至因为写 stderr 失败而丢掉整个报错信息
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: "1"
 
 jobs:
   smoke:
