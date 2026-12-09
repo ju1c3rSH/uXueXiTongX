@@ -66,7 +66,7 @@ def _probe(module: str) -> tuple[str, str]:
     stderr = (proc.stderr or "").strip()
     if "Traceback (most recent call last)" in stderr:
         return "error", stderr
-    return "crash", "原生层崩溃（exit code %d），无 Python traceback" % proc.returncode
+    return "crash", f"原生层崩溃（exit code {proc.returncode}），无 Python traceback"
 
 
 def main() -> int:
@@ -78,7 +78,7 @@ def main() -> int:
     native_crashes: list[str] = []
     for name in NATIVE_MODULES:
         status, detail = _probe(name)
-        print("[%-5s] %s" % (status, name))
+        print(f"[{status:5}] {name}")
         if status == "crash":
             native_crashes.append(name)
             print(f"        -> {detail}")
@@ -88,7 +88,7 @@ def main() -> int:
     failures: list[str] = []
     for name in PROJECT_MODULES:
         status, detail = _probe(name)
-        print("[%-5s] %s" % (status, name))
+        print(f"[{status:5}] {name}")
         if status == "error":
             failures.append(name)
             print(detail)
@@ -98,14 +98,14 @@ def main() -> int:
     print()
 
     if failures:
-        print("冒烟测试失败：%d 个模块导入异常 -> %s" % (len(failures), ", ".join(failures)))
+        print(f"冒烟测试失败：{len(failures)} 个模块导入异常 -> {', '.join(failures)}")
         return 1
 
-    print("冒烟测试通过：%d 个模块全部导入成功" % len(PROJECT_MODULES))
+    print(f"冒烟测试通过：{len(PROJECT_MODULES)} 个模块全部导入成功")
     if native_crashes:
         print(
-            "警告：%d 个模块在 Windows runner 上发生原生层崩溃（环境问题，不阻断 CI）："
-            % len(native_crashes)
+            f"警告：{len(native_crashes)} 个模块在 Windows runner 上发生原生层崩溃"
+            "（环境问题，不阻断 CI）："
         )
         for name in native_crashes:
             print(f"  - {name}")
