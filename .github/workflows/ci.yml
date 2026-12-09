@@ -53,7 +53,22 @@ jobs:
         run: python -m py_compile .github/scripts/compute_version.py .github/scripts/gen_release_notes.py .github/scripts/smoke_test.py
 
       - name: Import smoke test
-        run: python .github/scripts/smoke_test.py
+        shell: pwsh
+        run: |
+          Write-Host "### which python"
+          where.exe python
+          Write-Host "### canary"
+          python -u -c "import sys; print('CANARY-STDOUT'); sys.stderr.write('CANARY-STDERR' + chr(10))"
+          Write-Host "canary exit: $LASTEXITCODE"
+          Write-Host "### smoke test (unbuffered + file capture)"
+          cmd /c "python -u .github\scripts\smoke_test.py > smoke_out.txt 2>&1"
+          Write-Host "smoke exit: $LASTEXITCODE"
+          if (Test-Path smoke_out.txt) {
+            Write-Host "size: $((Get-Item smoke_out.txt).Length) bytes"
+            Get-Content smoke_out.txt -Raw | Write-Host
+          } else {
+            Write-Host "(没有生成 smoke_out.txt)"
+          }
 
       - name: Compute the version
         id: version
