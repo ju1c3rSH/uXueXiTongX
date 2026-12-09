@@ -12,8 +12,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from pathlib import Path
+
 
 def _force_utf8_output() -> None:
     """把 stdout/stderr 强制切到 UTF-8。
@@ -22,10 +24,8 @@ def _force_utf8_output() -> None:
     就会抛 UnicodeEncodeError，甚至因为写 stderr 失败而丢掉整个报错信息。
     """
     for stream in (sys.stdout, sys.stderr):
-        try:
+        with contextlib.suppress(AttributeError, OSError, ValueError):
             stream.reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, OSError, ValueError):
-            pass
 
 
 _force_utf8_output()
