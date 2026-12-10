@@ -1,0 +1,32 @@
+name: Probe onnxruntime
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/workflows/probe_onnxruntime.yml"
+  workflow_dispatch:
+
+jobs:
+  probe:
+    name: ${{ matrix.os }} / ort ${{ matrix.ort }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        ort: ["1.32.0", "1.22.0", "1.20.1"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install and import onnxruntime
+        shell: pwsh
+        run: |
+          pip install --quiet "onnxruntime==${{ matrix.ort }}" "numpy==2.3.3"
+          python -c "import onnxruntime; print('IMPORT OK', onnxruntime.__version__)"
