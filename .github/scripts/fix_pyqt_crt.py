@@ -16,8 +16,8 @@ build.spec 已经在打包产物里把系统 CRT 拷进 PyQt5\\Qt5\\bin，但构
 
 from __future__ import annotations
 
+import os
 import shutil
-import sys
 from pathlib import Path
 
 #: 需要覆盖的 CRT 系列 DLL
@@ -46,9 +46,9 @@ def main() -> int:
         print(f"未找到 PyQt5/Qt5/bin ({bin_dir})，跳过 CRT 修复")
         return 0
 
-    system32 = Path(sys.prefix) / "DLLs"
-    if not system32.is_dir():
-        system32 = Path(r"C:\\Windows\\System32")
+    # CRT 必须来自 Windows 系统目录；Python 的 DLLs 目录里没有这些文件
+    system_root = Path(os.environ.get("SystemRoot", "C:/Windows"))  # noqa: SIM112 - Windows 环境变量就是这个名字
+    system32 = system_root / "System32"
 
     replaced: list[str] = []
     for name in CRT_DLLS:
