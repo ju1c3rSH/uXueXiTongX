@@ -92,6 +92,15 @@ jobs:
             Write-Host "版本一致: $version"
           }
 
+      - name: Fix PyQt5 bundled CRT
+        shell: pwsh
+        run: python .github/scripts/fix_pyqt_crt.py
+
+      - name: Verify onnxruntime imports after the CRT fix
+        shell: pwsh
+        run: |
+          python -c "import PyQt5.QtWidgets; import onnxruntime; print('onnxruntime', onnxruntime.__version__, 'ok')"
+
       - name: Build with PyInstaller
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./build.ps1

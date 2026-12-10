@@ -52,6 +52,9 @@ jobs:
       - name: Compile the CI helper scripts
         run: python -m py_compile .github/scripts/compute_version.py .github/scripts/gen_release_notes.py .github/scripts/smoke_test.py
 
+      - name: Fix PyQt5 bundled CRT
+        run: python .github/scripts/fix_pyqt_crt.py
+
       - name: Import smoke test
         run: python .github/scripts/smoke_test.py
 
