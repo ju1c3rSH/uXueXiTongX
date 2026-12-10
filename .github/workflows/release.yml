@@ -9,6 +9,11 @@ on:
       tag:
         description: "已推送到远端的 tag，例如 v1.18.209（用于重跑失败的发布）"
         required: true
+      latest:
+        description: "是否把该 Release 标记为 Latest。补跑历史版本时填 false，避免旧版本抢占 Latest 徽章"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -55,6 +60,20 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Refresh CI helper scripts from the default branch
+        shell: pwsh
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # CI 辅助脚本（版本号计算、Release Notes 生成、PyQt5 CRT 修复）只服务于
+          # 构建环境，与被打包的产品代码无关。历史 tag 的代码树里可能没有这些脚本，
+          # 或者带着已修复的旧版本——补跑历史版本时统一从默认分支取最新的，
+          # 避免因脚本缺失或过期而失败。
+          git fetch --no-tags origin "+refs/heads/$env:DEFAULT_BRANCH:refs/remotes/origin/$env:DEFAULT_BRANCH"
+          git checkout "origin/$env:DEFAULT_BRANCH" -- .github/scripts/
+          Write-Host "已从 $env:DEFAULT_BRANCH 刷新 .github/scripts/"
+          git status --short
 
       - name: Verify tag exists on the remote
         if: github.event_name == 'workflow_dispatch'
@@ -170,15 +189,25 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
           NOTES: ${{ steps.notes.outputs.path }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_LATEST: ${{ inputs.latest }}
         run: |
           $archive = "uXueXiTongX-$env:TAG.zip"
           $checksum = "$archive.sha256"
           $title = "uXueXiTongX $env:TAG"
+          # 补跑历史版本时用 latest=false，避免旧版本抢占 Latest 徽章；
+          # tag 推送触发时固定为 true。
+          if ("$env:EVENT_NAME" -eq "workflow_dispatch" -and "$env:INPUT_LATEST" -ne "") {
+            $latest = "$env:INPUT_LATEST".ToLower()
+          } else {
+            $latest = "true"
+          }
+          Write-Host "标记为 Latest: $latest"
           gh release view $env:TAG --json tagName *> $null
           if ($LASTEXITCODE -eq 0) {
             Write-Host "Release $env:TAG 已存在，更新附件与说明"
             gh release upload $env:TAG $archive $checksum --clobber
-            gh release edit $env:TAG --title $title --notes-file $env:NOTES
+            gh release edit $env:TAG --title $title --notes-file $env:NOTES --latest=$latest
           } else {
-            gh release create $env:TAG $archive $checksum --title $title --notes-file $env:NOTES --verify-tag
+            gh release create $env:TAG $archive $checksum --title $title --notes-file $env:NOTES --verify-tag --latest=$latest
           }

@@ -72,6 +72,26 @@ python .github/scripts/compute_version.py
 Release 已存在时，工作流不会重复创建，而是覆盖附件（`--clobber`）并更新说明。
 也可以在 Actions 页面手动触发 **Build and Release**，填入已存在的 tag 重跑。
 
+### 补跑历史版本
+
+手动触发时有两个输入：
+
+| 输入 | 说明 |
+|---|---|
+| `tag` | 要发布的 tag，必须已经推送到远端 |
+| `latest` | 是否标记为 Latest。**补跑历史版本时填 `false`**，否则旧版本会抢占 Latest 徽章 |
+
+命令形式：
+
+```bash
+gh workflow run release.yml -f tag=v1.18.220 -f latest=false
+```
+
+补跑历史版本时，被 checkout 的是那个 tag 的代码，但 **CI 辅助脚本
+（`compute_version.py` / `gen_release_notes.py` / `fix_pyqt_crt.py`）会从默认分支刷新**——
+它们只服务于构建环境，与被打包的产品代码无关。这样即使那个 tag 的代码树里
+还没有这些脚本，或者带着已修复的旧版本，也能正常构建。
+
 ## 本地自检
 
 ```bash
