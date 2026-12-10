@@ -50,6 +50,12 @@ jobs:
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ steps.meta.outputs.tag }}
+
       - name: Verify tag exists on the remote
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh
@@ -57,15 +63,11 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           $remote = git ls-remote --tags origin "refs/tags/$env:TAG"
-          if (-not $remote) {
-            throw "远端不存在 tag $env:TAG。发布由 tag 推送触发，请先执行：git push origin $env:TAG"
+          if ($remote) {
+            Write-Host "远端已存在 tag $env:TAG"
+          } else {
+            Write-Host "::warning::未能确认远端存在 tag $env:TAG（可能是网络抖动，也可能是 tag 未推送）；上面的 checkout 已校验过该 ref"
           }
-
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          ref: ${{ steps.meta.outputs.tag }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
